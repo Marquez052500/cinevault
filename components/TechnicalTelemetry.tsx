@@ -14,14 +14,12 @@ import {
   AreaChart,
   Area,
   XAxis,
-  YAxis,
   Tooltip,
   Cell,
 } from 'recharts';
 import { WatchLogEntry, getTechnicalScore } from '@/types/vault';
 import {
   Film,
-  Clock,
   Award,
   Camera,
   Clapperboard,
@@ -36,11 +34,13 @@ import {
 interface TechnicalTelemetryProps {
   logs: WatchLogEntry[];
   selectedLog: WatchLogEntry | null;
+  onOpenVault?: () => void;
 }
 
 export default function TechnicalTelemetry({
   logs,
   selectedLog,
+  onOpenVault,
 }: TechnicalTelemetryProps) {
   const stats = useMemo(() => {
     if (logs.length === 0) return null;
@@ -62,7 +62,6 @@ export default function TechnicalTelemetry({
     let sumGlobal = 0;
     let cinemaCount = 0;
 
-    // Mes actual (YYYY-MM) basado en el registro más reciente
     const latestMonth = logs[0]?.watched_at?.slice(0, 7) || '';
 
     const directorMap = new Map<
@@ -74,10 +73,19 @@ export default function TechnicalTelemetry({
       { count: number; totalCinematography: number; bestMovie: string }
     >();
     const genreMap = new Map<string, { count: number; totalScore: number }>();
-    const actorMonthMap = new Map<string, { count: number; totalScore: number; movies: string[] }>();
-    const actorGlobalMap = new Map<string, { count: number; totalScore: number; movies: string[] }>();
+    const actorMonthMap = new Map<
+      string,
+      { count: number; totalScore: number; movies: string[] }
+    >();
+    const actorGlobalMap = new Map<
+      string,
+      { count: number; totalScore: number; movies: string[] }
+    >();
     const decadeMap = new Map<string, number>();
-    const monthMap = new Map<string, { month: string; count: number; avg: number; sum: number }>();
+    const monthMap = new Map<
+      string,
+      { month: string; count: number; avg: number; sum: number }
+    >();
     const formatMap = new Map<string, number>([
       ['Cine', 0],
       ['Smart TV', 0],
@@ -98,7 +106,6 @@ export default function TechnicalTelemetry({
 
       formatMap.set(log.format, (formatMap.get(log.format) || 0) + 1);
 
-      // Actividad mensual
       const ym = log.watched_at?.slice(0, 7);
       if (ym) {
         const prevM = monthMap.get(ym) || { month: ym, count: 0, avg: 0, sum: 0 };
@@ -112,14 +119,12 @@ export default function TechnicalTelemetry({
         });
       }
 
-      // Décadas
       const year = log.movies?.release_year;
       if (year) {
         const decade = `${Math.floor(year / 10) * 10}s`;
         decadeMap.set(decade, (decadeMap.get(decade) || 0) + 1);
       }
 
-      // Géneros
       const genres = log.movies?.genres || [];
       genres.forEach((g) => {
         const prevG = genreMap.get(g) || { count: 0, totalScore: 0 };
@@ -129,11 +134,14 @@ export default function TechnicalTelemetry({
         });
       });
 
-      // Actores (Global y del Mes activo)
       const cast = log.movies?.cast_members || [];
       const isLatestMonth = ym === latestMonth;
       cast.forEach((actor) => {
-        const prevG = actorGlobalMap.get(actor) || { count: 0, totalScore: 0, movies: [] };
+        const prevG = actorGlobalMap.get(actor) || {
+          count: 0,
+          totalScore: 0,
+          movies: [],
+        };
         actorGlobalMap.set(actor, {
           count: prevG.count + 1,
           totalScore: prevG.totalScore + score,
@@ -143,7 +151,11 @@ export default function TechnicalTelemetry({
         });
 
         if (isLatestMonth) {
-          const prevM = actorMonthMap.get(actor) || { count: 0, totalScore: 0, movies: [] };
+          const prevM = actorMonthMap.get(actor) || {
+            count: 0,
+            totalScore: 0,
+            movies: [],
+          };
           actorMonthMap.set(actor, {
             count: prevM.count + 1,
             totalScore: prevM.totalScore + score,
@@ -154,7 +166,6 @@ export default function TechnicalTelemetry({
         }
       });
 
-      // Directores
       const dir = log.movies?.director;
       if (dir && dir !== 'Desconocido') {
         const prev = directorMap.get(dir) || {
@@ -171,7 +182,6 @@ export default function TechnicalTelemetry({
         });
       }
 
-      // DoP
       const dop = log.movies?.cinematographer;
       if (dop && dop !== 'No acreditado') {
         const prev = dopMap.get(dop) || {
@@ -317,20 +327,26 @@ export default function TechnicalTelemetry({
     <section className="space-y-6">
       {/* FILA 1: 4 TARJETAS DESTACADAS DE IDENTIDAD CINÉFILA */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* KPI 1: Volumen & Metraje */}
+        {/* KPI 1: Volumen & Metraje (Clicable hacia Bóveda Activa) */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35 }}
           whileHover={{ y: -3 }}
-          className="relative overflow-hidden rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 hover:border-cyan-400/40 p-4.5 transition-colors"
+          onClick={onOpenVault}
+          className="group relative overflow-hidden rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 hover:border-cyan-400/60 p-4.5 transition-colors cursor-pointer"
         >
           <div className="pointer-events-none absolute -right-6 -top-6 w-24 h-24 rounded-full bg-cyan-500/10 blur-2xl" />
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                Bóveda Activa
-              </p>
+              <div className="flex items-center gap-2">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+                  Bóveda Activa
+                </p>
+                <span className="font-mono text-[9px] text-cyan-400 group-hover:translate-x-0.5 transition-transform">
+                  ABRIR ▸
+                </span>
+              </div>
               <p className="text-2xl font-black text-white mt-1">
                 {stats.totalMovies}{' '}
                 <span className="text-xs font-mono font-normal text-zinc-400">
@@ -437,7 +453,6 @@ export default function TechnicalTelemetry({
 
       {/* FILA 2: RADAR DE ADN + RANKING DIRECTORES/DoP + GÉNEROS Y ELENCO */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Radar Comparativo */}
         <div className="lg:col-span-4 rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 flex flex-col justify-between">
           <div className="flex items-start justify-between gap-2 mb-2">
             <div>
@@ -507,7 +522,6 @@ export default function TechnicalTelemetry({
             </ResponsiveContainer>
           </div>
 
-          {/* Curva de Ritmo Mensual */}
           <div className="pt-3 border-t border-white/10">
             <div className="flex items-center justify-between mb-2">
               <span className="font-mono text-[10px] uppercase text-zinc-400 flex items-center gap-1.5">
@@ -549,7 +563,6 @@ export default function TechnicalTelemetry({
           </div>
         </div>
 
-        {/* Columna Central: Directores + DoP */}
         <div className="lg:col-span-4 rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-5">
           <div>
             <div className="flex items-center gap-2 mb-3">
@@ -613,9 +626,7 @@ export default function TechnicalTelemetry({
           </div>
         </div>
 
-        {/* Columna Derecha: Géneros + Elenco Destacado + Décadas/Pantallas */}
         <div className="lg:col-span-4 rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-5">
-          {/* Géneros más mirados */}
           <div>
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-bold text-sm text-white flex items-center gap-2">
@@ -650,7 +661,6 @@ export default function TechnicalTelemetry({
             )}
           </div>
 
-          {/* Elenco Recurrente del Mes */}
           <div className="pt-3 border-t border-white/10">
             <div className="flex items-center justify-between mb-2.5">
               <h3 className="font-bold text-sm text-white flex items-center gap-2">
@@ -681,7 +691,6 @@ export default function TechnicalTelemetry({
             )}
           </div>
 
-          {/* Décadas + Pantallas compactos */}
           <div className="pt-3 border-t border-white/10 grid grid-cols-2 gap-4 items-center">
             <div>
               <p className="font-mono text-[10px] uppercase text-zinc-400 mb-2">
