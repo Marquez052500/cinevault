@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { cinemaAudio } from '@/lib/cinemaAudio';
 import { WatchFormat } from '@/types/vault';
@@ -50,9 +50,7 @@ export default function LogMovieModal({
   const [selectedMovie, setSelectedMovie] = useState<SelectedMovieDetails | null>(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
 
-  const [watchedAt, setWatchedAt] = useState(
-    new Date().toISOString().slice(0, 10)
-  );
+  const [watchedAt, setWatchedAt] = useState('');
   const [format, setFormat] = useState<WatchFormat>('PC');
   const [rewatch, setRewatch] = useState(false);
   const [cinematography, setCinematography] = useState(8);
@@ -72,6 +70,10 @@ export default function LogMovieModal({
   const [error, setError] = useState<string | null>(null);
 
   const supabase = createClient();
+
+  useEffect(() => {
+    setWatchedAt(new Date().toISOString().slice(0, 10));
+  }, []);
 
   if (!open) return null;
 
@@ -152,7 +154,7 @@ export default function LogMovieModal({
         .insert({
           user_id: user.id,
           movie_id: movieRow.id,
-          watched_at: watchedAt,
+          watched_at: watchedAt || new Date().toISOString().slice(0, 10),
           format,
           rewatch,
           cinematography,
