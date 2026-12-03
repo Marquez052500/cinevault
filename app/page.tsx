@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { createClient } from '@/lib/supabase/client';
 import { cinemaAudio } from '@/lib/cinemaAudio';
+import ImportJsonButton from '@/components/ImportJsonButton';
 import {
   WatchLogEntry,
   getTechnicalScore,
@@ -117,6 +118,14 @@ export default function DashboardPage() {
 
   const recentLogs = useMemo(() => logs.slice(0, 4), [logs]);
 
+  const existingTmdbIds = useMemo(
+    () =>
+      logs
+        .map((l) => l.movies?.tmdb_id)
+        .filter((id): id is number => typeof id === 'number'),
+    [logs]
+  );
+
   return (
     <div className="relative min-h-screen bg-[#030306] text-zinc-100 selection:bg-amber-400 selection:text-zinc-950 overflow-x-hidden">
       {/* Atmósfera ambiental proyectada desde el póster activo */}
@@ -216,6 +225,11 @@ export default function DashboardPage() {
                 {timecode}
               </span>
             </div>
+
+            <ImportJsonButton
+              existingTmdbIds={existingTmdbIds}
+              onImported={fetchLogs}
+            />
 
             <motion.button
               type="button"
