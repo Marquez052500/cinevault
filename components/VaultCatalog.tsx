@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cinemaAudio } from '@/lib/cinemaAudio';
 import {
@@ -20,6 +20,7 @@ import {
   Users,
   FileText,
   SlidersHorizontal,
+  ChevronDown,
 } from 'lucide-react';
 
 interface VaultCatalogProps {
@@ -52,6 +53,8 @@ const STANDARD_TMDB_GENRES = [
   'Western',
 ];
 
+const PAGE_SIZE = 36;
+
 export default function VaultCatalog({
   logs,
   selectedId,
@@ -66,6 +69,19 @@ export default function VaultCatalog({
   const [selectedActor, setSelectedActor] = useState('ALL');
   const [selectedFormat, setSelectedFormat] = useState<'ALL' | WatchFormat>('ALL');
   const [sortBy, setSortBy] = useState<'date' | 'score' | 'year'>('date');
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [
+    searchTerm,
+    selectedGenre,
+    selectedYear,
+    selectedDirector,
+    selectedActor,
+    selectedFormat,
+    sortBy,
+  ]);
 
   const filterOptions = useMemo(() => {
     const genreCounts = new Map<string, number>();
@@ -162,6 +178,14 @@ export default function VaultCatalog({
     sortBy,
   ]);
 
+  const visibleLogs = useMemo(
+    () => filteredLogs.slice(0, visibleCount),
+    [filteredLogs, visibleCount]
+  );
+
+  const hasMore = visibleCount < filteredLogs.length;
+  const remainingCount = filteredLogs.length - visibleCount;
+
   const hasActiveFilters =
     searchTerm !== '' ||
     selectedGenre !== 'ALL' ||
@@ -190,7 +214,7 @@ export default function VaultCatalog({
 
   return (
     <section className="space-y-6">
-      <div className="rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-4">
+      <div className="rounded-2xl bg-[#090a10]/90 md:backdrop-blur-xl border border-white/10 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-bold text-base text-white flex items-center gap-2">
@@ -319,7 +343,7 @@ export default function VaultCatalog({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-8">
+        <div className="lg:col-span-8 space-y-6">
           {filteredLogs.length === 0 ? (
             <div className="rounded-2xl bg-[#090a10]/90 border border-dashed border-white/15 p-12 text-center space-y-3">
               <p className="text-sm font-semibold text-white">
@@ -334,78 +358,102 @@ export default function VaultCatalog({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4">
-              {filteredLogs.map((item) => {
-                const score = getTechnicalScore(item);
-                const isSelected = selectedLog?.id === item.id;
-                return (
-                  <motion.div
-                    key={item.id}
-                    layout
-                    whileHover={{ y: -4 }}
-                    onClick={() => {
-                      onSelectLog(item.id);
-                      cinemaAudio.playSprocketTick();
-                    }}
-                    className={`group relative rounded-2xl overflow-hidden border-2 bg-zinc-950 cursor-pointer transition-all ${
-                      isSelected
-                        ? 'border-amber-400 shadow-[0_0_32px_rgba(245,158,11,0.35)]'
-                        : 'border-white/10 hover:border-white/30'
-                    }`}
-                  >
-                    <div className="relative aspect-2/3 bg-zinc-900 overflow-hidden">
-                      {item.movies?.poster_url ? (
-                        <img
-                          src={item.movies.poster_url}
-                          alt={item.movies.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-zinc-600 font-mono text-xs">
-                          SIN PÓSTER
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-4">
+                {visibleLogs.map((item) => {
+                  const score = getTechnicalScore(item);
+                  const isSelected = selectedLog?.id === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      onClick={() => {
+                        onSelectLog(item.id);
+                        cinemaAudio.playSprocketTick();
+                      }}
+                      className={`group relative rounded-2xl overflow-hidden border-2 bg-zinc-950 cursor-pointer transition-transform duration-200 hover:-translate-y-1 ${
+                        isSelected
+                          ? 'border-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.35)]'
+                          : 'border-white/10 hover:border-white/30'
+                      }`}
+                    >
+                      <div className="relative aspect-2/3 bg-zinc-900 overflow-hidden">
+                        {item.movies?.poster_url ? (
+                          <img
+                            src={item.movies.poster_url}
+                            alt={item.movies.title}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full h-full object-cover md:group-hover:scale-105 transition-transform duration-500"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-zinc-600 font-mono text-xs">
+                            SIN PÓSTER
+                          </div>
+                        )}
+
+                        <div className="absolute inset-0 bg-linear-to-t from-black via-black/30 to-transparent" />
+
+                        <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-lg bg-black/85 border border-amber-400/50 font-mono text-xs font-extrabold text-amber-300">
+                          {score}
+                        </span>
+
+                        <button
+                          type="button"
+                          disabled={deletingId === item.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteLog(item.id);
+                          }}
+                          title="Eliminar registro"
+                          className="absolute top-2.5 left-2.5 p-1.5 rounded-lg bg-black/80 text-zinc-400 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+
+                        <div className="absolute bottom-2.5 left-3 right-3 space-y-0.5">
+                          <p className="font-bold text-xs text-white truncate">
+                            {item.movies?.title}
+                          </p>
+                          <p className="font-mono text-[10px] text-cyan-300 truncate">
+                            {item.movies?.release_year} · {item.movies?.director}
+                          </p>
                         </div>
-                      )}
+                      </div>
 
-                      <div className="absolute inset-0 bg-linear-to-t from-black via-black/30 to-transparent" />
-
-                      <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-lg bg-black/85 backdrop-blur-md border border-amber-400/50 font-mono text-xs font-extrabold text-amber-300">
-                        {score}
-                      </span>
-
-                      <button
-                        type="button"
-                        disabled={deletingId === item.id}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDeleteLog(item.id);
-                        }}
-                        title="Eliminar registro"
-                        className="absolute top-2.5 left-2.5 p-1.5 rounded-lg bg-black/80 text-zinc-400 hover:text-rose-400 opacity-0 group-hover:opacity-100 transition cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-
-                      <div className="absolute bottom-2.5 left-3 right-3 space-y-0.5">
-                        <p className="font-bold text-xs text-white truncate">
-                          {item.movies?.title}
-                        </p>
-                        <p className="font-mono text-[10px] text-cyan-300 truncate">
-                          {item.movies?.release_year} · {item.movies?.director}
-                        </p>
+                      <div className="px-2.5 py-2 bg-[#07080c] border-t border-white/10 flex items-center justify-between font-mono text-[9px] text-zinc-400">
+                        <span>F:{item.cinematography}</span>
+                        <span>G:{item.screenplay}</span>
+                        <span>S:{item.sound}</span>
+                        <span>D:{item.direction}</span>
+                        <span>R:{item.pacing}</span>
                       </div>
                     </div>
+                  );
+                })}
+              </div>
 
-                    <div className="px-2.5 py-2 bg-[#07080c] border-t border-white/10 flex items-center justify-between font-mono text-[9px] text-zinc-400">
-                      <span>F:{item.cinematography}</span>
-                      <span>G:{item.screenplay}</span>
-                      <span>S:{item.sound}</span>
-                      <span>D:{item.direction}</span>
-                      <span>R:{item.pacing}</span>
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </div>
+              {hasMore && (
+                <div className="flex flex-col items-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cinemaAudio.playSprocketTick();
+                      setVisibleCount((prev) => prev + PAGE_SIZE);
+                    }}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-300 font-mono text-xs font-bold transition cursor-pointer"
+                  >
+                    <ChevronDown className="w-4 h-4" />
+                    <span>
+                      Cargar más rollos ({Math.min(PAGE_SIZE, remainingCount)} de{' '}
+                      {remainingCount} restantes)
+                    </span>
+                  </button>
+                  <span className="font-mono text-[10px] text-zinc-500">
+                    Mostrando {visibleLogs.length} de {filteredLogs.length}
+                  </span>
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -417,13 +465,15 @@ export default function VaultCatalog({
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
-                className="rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-4"
+                className="rounded-2xl bg-[#090a10]/95 md:backdrop-blur-xl border border-white/10 p-5 space-y-4"
               >
                 <div className="flex items-start gap-3.5">
                   {selectedLog.movies?.poster_url && (
                     <img
                       src={selectedLog.movies.poster_url}
                       alt={selectedLog.movies.title}
+                      loading="lazy"
+                      decoding="async"
                       className="w-16 h-24 rounded-xl object-cover border border-amber-400/40 shrink-0"
                     />
                   )}
