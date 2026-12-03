@@ -10,118 +10,103 @@ interface ImportJsonButtonProps {
   onImported: () => void;
 }
 
-interface ParsedEntry {
+interface ListyAttribute {
+  key: string;
+  value: string;
+}
+
+interface ListyItem {
+  title?: string;
+  url?: string;
+  dateAdded?: string;
+  description?: string;
+  attributes?: ListyAttribute[];
+}
+
+interface NormalizedListyMovie {
   tmdbId: number | null;
   title: string;
   releaseYear: number | null;
+  director: string;
+  posterUrl: string | null;
+  overview: string;
+  rating: number;
   watchedAt: string;
 }
 
-function findArrayRecursively(node: unknown, depth = 0): Record<string, unknown>[] {
-  if (depth > 4 || !node) return [];
-  if (Array.isArray(node)) {
-    const objects = node.filter(
-      (item): item is Record<string, unknown> =>
-        Boolean(item) && typeof item === 'object' && !Array.isArray(item)
-    );
-    if (objects.length > 0) return objects;
-  }
-  if (typeof node === 'object') {
-    for (const val of Object.values(node as Record<string, unknown>)) {
-      const found = findArrayRecursively(val, depth + 1);
-      if (found.length > 0) return found;
-    }
-  }
-  return [];
+function parseListyDate(rawDate?: string): string {
+  const today = new Date().toISOString().slice(0, 10);
+  if (!rawDate) return today;
+
+  // Formato Listy: "17/11/26 7:01:46 p. m." -> "2026-11-17"
+  const match = rawDate.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+  if (!match) return today;
+
+  const day = match[1].padStart(2, '0');
+  const month = match[2].padStart(2, '0');
+  const year = match[3].length === 2 ? `20${match[3]}` : match[3];
+  return `${year}-${month}-${day}`;
 }
 
-function extractEntriesFromJson(parsed: unknown): ParsedEntry[] {
-  const today = new Date().toISOString().slice(0, 10);
-  const rawItems = findArrayRecursively(parsed);
+function extractTmdbIdFromUrl(url?: string): number | null {
+  if (!url) return null;
+  const match = url.match(/themoviedb\.org\/movie\/(\d+)/i);
+  return match ? Number(match[1]) : null;
+}
 
-  return rawItems
-    .map((entry): ParsedEntry | null => {
-      const meta = (entry.metadata || entry.movie || entry.tmdb || entry) as Record<
-        string,
-        unknown
-      >;
+function parseListyExport(parsed: unknown): NormalizedListyMovie[] {
+  if (!parsed || typeof parsed !== 'object') return [];
+  const root = parsed as { lists?: { items?: ListyItem[] }[]; items?: ListyItem[] };
 
-      // 1. Buscar ID numérico o extraerlo de alguna URL de TMDB si existe
-      let tmdbId: number | null = null;
-      const candidateId =
-        meta.tmdb_id ??
-        meta.tmdbId ??
-        meta.id ??
-        entry.tmdb_id ??
-        entry.tmdbId ??
-        entry.id;
+  const allItems: ListyItem[] = Array.isArray(root.lists)
+    ? root.lists.flatMap((l) => (Array.isArray(l.items) ? l.items : []))
+    : Array.isArray(root.items)
+    ? root.items
+    : [];
 
-      if (candidateId !== undefined && candidateId !== null) {
-        const num = Number(candidateId);
-        if (!Number.isNaN(num) && num > 0) {
-          tmdbId = num;
-        } else if (typeof candidateId === 'string') {
-          const match = candidateId.match(/(\d+)/);
-          if (match) tmdbId = Number(match[1]);
-        }
-      }
-
-      if (!tmdbId) {
-        const urlCandidate = String(
-          meta.url || meta.link || entry.url || entry.link || ''
-        );
-        const urlMatch = urlCandidate.match(/themoviedb\.org\/movie\/(\d+)/i);
-        if (urlMatch) tmdbId = Number(urlMatch[1]);
-      }
-
-      // 2. Extraer título (cubre cualquier nombre de clave en español o inglés)
-      const rawTitle =
-        meta.title ||
-        meta.name ||
-        meta.titulo ||
-        meta.nombre ||
-        entry.title ||
-        entry.name ||
-        entry.titulo ||
-        entry.nombre ||
-        '';
-
-      const title = String(rawTitle).trim();
+  return allItems
+    .map((item): NormalizedListyMovie | null => {
+      const title = (item.title || '').trim();
       if (!title) return null;
 
-      // 3. Extraer año si viene en el JSON
-      const rawYear =
-        meta.release_year ||
-        meta.year ||
-        meta.año ||
-        entry.release_year ||
-        entry.year ||
-        entry.año ||
-        String(meta.release_date || entry.release_date || '').slice(0, 4);
+      const attrMap = new Map<string, string>();
+      (item.attributes || []).forEach((attr) => {
+        if (attr?.key) attrMap.set(attr.key.toUpperCase().trim(), attr.value || '');
+      });
 
-      const yearNum = Number(rawYear);
+      const url = item.url || attrMap.get('URL') || '';
+      const tmdbId = extractTmdbIdFromUrl(url);
+
+      const yearNum = Number(attrMap.get('DATE'));
       const releaseYear =
-        !Number.isNaN(yearNum) && yearNum > 1880 && yearNum < 2100
-          ? yearNum
-          : null;
+        !Number.isNaN(yearNum) && yearNum > 1880 && yearNum < 2100 ? yearNum : null;
 
-      // 4. Fecha de guardado en Listy (o hoy)
-      const rawCreated = String(
-        entry.created_at ||
-          entry.createdAt ||
-          entry.added_at ||
-          entry.date ||
-          entry.fecha ||
-          ''
-      );
-      const watchedAt =
-        rawCreated && /^\d{4}-\d{2}-\d{2}/.test(rawCreated)
-          ? rawCreated.slice(0, 10)
-          : today;
+      const director = (attrMap.get('AUTHOR') || '').trim() || 'Desconocido';
+      const posterUrl = (attrMap.get('COVER') || '').trim() || null;
+      const overview = (
+        item.description ||
+        attrMap.get('DESCRIPTION') ||
+        ''
+      ).trim();
 
-      return { tmdbId, title, releaseYear, watchedAt };
+      const rawRating = Number(attrMap.get('RATING'));
+      const rating =
+        !Number.isNaN(rawRating) && rawRating > 0
+          ? Math.min(10, Math.max(1, Math.round(rawRating)))
+          : 8;
+
+      return {
+        tmdbId,
+        title,
+        releaseYear,
+        director,
+        posterUrl,
+        overview,
+        rating,
+        watchedAt: parseListyDate(item.dateAdded),
+      };
     })
-    .filter((item): item is ParsedEntry => item !== null);
+    .filter((m): m is NormalizedListyMovie => m !== null);
 }
 
 export default function ImportJsonButton({
@@ -141,17 +126,15 @@ export default function ImportJsonButton({
 
     setImporting(true);
     setDoneCount(null);
-    setProgress('Analizando JSON...');
+    setProgress('Leyendo lista...');
 
     try {
       const text = await file.text();
       const parsed = JSON.parse(text);
-      const entries = extractEntriesFromJson(parsed);
+      const movies = parseListyExport(parsed);
 
-      if (entries.length === 0) {
-        alert(
-          'No se encontraron títulos de películas en el JSON. Abre el archivo y pégame las primeras 10 líneas para revisarlo.'
-        );
+      if (movies.length === 0) {
+        alert('No se encontraron películas en lists[].items dentro del JSON.');
         setImporting(false);
         return;
       }
@@ -169,13 +152,13 @@ export default function ImportJsonButton({
       const existingSet = new Set(existingTmdbIds);
       let imported = 0;
 
-      for (let i = 0; i < entries.length; i++) {
-        const item = entries[i];
-        setProgress(`${i + 1}/${entries.length}`);
+      for (let i = 0; i < movies.length; i++) {
+        const item = movies[i];
+        setProgress(`${i + 1}/${movies.length}`);
 
         let resolvedTmdbId = item.tmdbId;
 
-        // Si Listy no trajo ID de TMDB, lo buscamos por título en /api/tmdb
+        // Si alguna película no traía URL de TMDB, la buscamos por título
         if (!resolvedTmdbId) {
           try {
             const searchRes = await fetch(
@@ -183,25 +166,18 @@ export default function ImportJsonButton({
             );
             if (searchRes.ok) {
               const searchData = await searchRes.json();
-              const candidates: {
-                id: number;
-                title?: string;
-                release_date?: string;
-              }[] = searchData.results || [];
-
-              const exactMatch =
+              const candidates: { id: number; release_date?: string }[] =
+                searchData.results || [];
+              const match =
                 (item.releaseYear
                   ? candidates.find((c) =>
                       c.release_date?.startsWith(String(item.releaseYear))
                     )
                   : null) || candidates[0];
-
-              if (exactMatch?.id) {
-                resolvedTmdbId = exactMatch.id;
-              }
+              if (match?.id) resolvedTmdbId = match.id;
             }
           } catch {
-            // Continuar si falla la búsqueda de este título
+            // Continuar
           }
         }
 
@@ -209,7 +185,7 @@ export default function ImportJsonButton({
           continue;
         }
 
-        // Obtener ficha técnica completa (director, DoP, géneros, reparto, póster)
+        // Enriquecer con créditos completos desde /api/tmdb (DoP, géneros en español, elenco)
         let details: {
           tmdb_id: number;
           title: string;
@@ -229,32 +205,48 @@ export default function ImportJsonButton({
             details = await detailRes.json();
           }
         } catch {
-          // Ignorar error puntual
+          // Usar fallback de Listy si TMDB no responde
         }
 
-        if (!details?.tmdb_id) continue;
-
-        const { data: movieRow, error: movieErr } = await supabase
-          .from('movies')
-          .upsert(
-            {
+        const moviePayload = details?.tmdb_id
+          ? {
               tmdb_id: details.tmdb_id,
               title: details.title || item.title,
               release_year: details.release_year ?? item.releaseYear,
-              director: details.director || 'Desconocido',
+              director:
+                details.director && details.director !== 'Desconocido'
+                  ? details.director
+                  : item.director,
               cinematographer: details.cinematographer || 'Desconocido',
-              poster_url: details.poster_url || null,
+              poster_url: details.poster_url || item.posterUrl,
               runtime: details.runtime || null,
-              overview: details.overview || '',
+              overview: details.overview || item.overview,
               genres: details.genres || [],
               cast_members: details.cast_members || [],
-            },
-            { onConflict: 'tmdb_id' }
-          )
+            }
+          : {
+              tmdb_id: resolvedTmdbId,
+              title: item.title,
+              release_year: item.releaseYear,
+              director: item.director,
+              cinematographer: 'Desconocido',
+              poster_url: item.posterUrl,
+              runtime: null,
+              overview: item.overview,
+              genres: [],
+              cast_members: [],
+            };
+
+        const { data: movieRow, error: movieErr } = await supabase
+          .from('movies')
+          .upsert(moviePayload, { onConflict: 'tmdb_id' })
           .select('id')
           .single();
 
-        if (movieErr || !movieRow) continue;
+        if (movieErr || !movieRow) {
+          console.error('Error upserting movie:', item.title, movieErr);
+          continue;
+        }
 
         const { error: logErr } = await supabase.from('watch_logs').insert({
           user_id: user.id,
@@ -262,17 +254,19 @@ export default function ImportJsonButton({
           watched_at: item.watchedAt,
           format: 'PC',
           rewatch: false,
-          cinematography: 8,
-          screenplay: 8,
-          sound: 8,
-          direction: 8,
-          pacing: 8,
+          cinematography: item.rating,
+          screenplay: item.rating,
+          sound: item.rating,
+          direction: item.rating,
+          pacing: item.rating,
           personal_note: null,
         });
 
         if (!logErr) {
           existingSet.add(resolvedTmdbId);
           imported++;
+        } else {
+          console.error('Error inserting watch_log:', item.title, logErr);
         }
       }
 
