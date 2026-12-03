@@ -13,29 +13,33 @@ export async function GET(request: Request) {
   }
 
   try {
-    // 1. Obtener detalle completo + director si viene ?id=
     if (movieId) {
       const res = await fetch(
         `${TMDB_BASE}/movie/${movieId}?api_key=${apiKey}&language=es-ES&append_to_response=credits`,
         { next: { revalidate: 3600 } }
       );
       const data = await res.json();
+      const crew: Array<{ job: string; name: string }> = data.credits?.crew || [];
+
       const director =
-        data.credits?.crew?.find((c: { job: string; name: string }) => c.job === 'Director')?.name ||
-        'Desconocido';
+        crew.find((c) => c.job === 'Director')?.name || 'Desconocido';
+      const cinematographer =
+        crew.find((c) => c.job === 'Director of Photography')?.name || 'No acreditado';
 
       return NextResponse.json({
-        id: data.id,
+        tmdb_id: data.id,
         title: data.title,
-        year: data.release_date ? data.release_date.slice(0, 4) : '',
-        poster_path: data.poster_path,
-        backdrop_path: data.backdrop_path,
-        overview: data.overview,
+        release_year: data.release_date ? Number(data.release_date.slice(0, 4)) : null,
         director,
+        cinematographer,
+        poster_url: data.poster_path
+          ? `https://image.tmdb.org/t/p/w500${data.poster_path}`
+          : null,
+        runtime: data.runtime || null,
+        overview: data.overview || '',
       });
     }
 
-    // 2. Buscar películas si viene ?query=
     if (query) {
       const res = await fetch(
         `${TMDB_BASE}/search/movie?api_key=${apiKey}&language=es-ES&query=${encodeURIComponent(query)}&include_adult=false`,
