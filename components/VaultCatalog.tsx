@@ -30,6 +30,28 @@ interface VaultCatalogProps {
   deletingId: string | null;
 }
 
+const STANDARD_TMDB_GENRES = [
+  'Acción',
+  'Animación',
+  'Aventura',
+  'Bélica',
+  'Ciencia ficción',
+  'Comedia',
+  'Crimen',
+  'Documental',
+  'Drama',
+  'Familia',
+  'Fantasía',
+  'Historia',
+  'Misterio',
+  'Música',
+  'Película de TV',
+  'Romance',
+  'Suspense',
+  'Terror',
+  'Western',
+];
+
 export default function VaultCatalog({
   logs,
   selectedId,
@@ -46,13 +68,17 @@ export default function VaultCatalog({
   const [sortBy, setSortBy] = useState<'date' | 'score' | 'year'>('date');
 
   const filterOptions = useMemo(() => {
-    const genres = new Set<string>();
+    const genreCounts = new Map<string, number>();
+    STANDARD_TMDB_GENRES.forEach((g) => genreCounts.set(g, 0));
+
     const years = new Set<number>();
     const directors = new Set<string>();
     const actors = new Set<string>();
 
     logs.forEach((item) => {
-      item.movies?.genres?.forEach((g) => genres.add(g));
+      item.movies?.genres?.forEach((g) => {
+        genreCounts.set(g, (genreCounts.get(g) || 0) + 1);
+      });
       if (item.movies?.release_year) years.add(item.movies.release_year);
       if (item.movies?.director && item.movies.director !== 'Desconocido') {
         directors.add(item.movies.director);
@@ -60,8 +86,12 @@ export default function VaultCatalog({
       item.movies?.cast_members?.forEach((a) => actors.add(a));
     });
 
+    const genres = Array.from(genreCounts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+
     return {
-      genres: Array.from(genres).sort((a, b) => a.localeCompare(b)),
+      genres,
       years: Array.from(years).sort((a, b) => b - a),
       directors: Array.from(directors).sort((a, b) => a.localeCompare(b)),
       actors: Array.from(actors).sort((a, b) => a.localeCompare(b)),
@@ -227,8 +257,8 @@ export default function VaultCatalog({
           >
             <option value="ALL">Género: Todos</option>
             {filterOptions.genres.map((g) => (
-              <option key={g} value={g}>
-                {g}
+              <option key={g.name} value={g.name}>
+                {g.name} ({g.count})
               </option>
             ))}
           </select>
