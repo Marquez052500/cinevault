@@ -20,11 +20,16 @@ export async function GET(request: Request) {
       );
       const data = await res.json();
       const crew: Array<{ job: string; name: string }> = data.credits?.crew || [];
+      const cast: Array<{ name: string }> = data.credits?.cast || [];
 
       const director =
         crew.find((c) => c.job === 'Director')?.name || 'Desconocido';
       const cinematographer =
         crew.find((c) => c.job === 'Director of Photography')?.name || 'No acreditado';
+      const genres: string[] = Array.isArray(data.genres)
+        ? data.genres.map((g: { name: string }) => g.name)
+        : [];
+      const cast_members: string[] = cast.slice(0, 6).map((c) => c.name);
 
       return NextResponse.json({
         tmdb_id: data.id,
@@ -37,6 +42,8 @@ export async function GET(request: Request) {
           : null,
         runtime: data.runtime || null,
         overview: data.overview || '',
+        genres,
+        cast_members,
       });
     }
 

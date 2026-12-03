@@ -10,6 +10,8 @@ export interface MovieRecord {
   poster_url: string | null;
   runtime: number | null;
   overview: string | null;
+  genres?: string[] | null;
+  cast_members?: string[] | null;
 }
 
 export interface SceneNoteRecord {

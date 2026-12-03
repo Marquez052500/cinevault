@@ -37,6 +37,8 @@ interface SelectedMovieDetails {
   poster_url: string | null;
   runtime: number | null;
   overview: string;
+  genres: string[];
+  cast_members: string[];
 }
 
 export default function LogMovieModal({
@@ -139,6 +141,8 @@ export default function LogMovieModal({
             poster_url: selectedMovie.poster_url,
             runtime: selectedMovie.runtime,
             overview: selectedMovie.overview,
+            genres: selectedMovie.genres || [],
+            cast_members: selectedMovie.cast_members || [],
           },
           { onConflict: 'tmdb_id' }
         )
@@ -211,7 +215,7 @@ export default function LogMovieModal({
                 Registrar Nuevo Rollo en Bóveda
               </h2>
               <p className="font-mono text-[10px] text-zinc-400">
-                METADATOS TMDB + TELEMETRÍA 5 EJES
+                METADATOS TMDB + GÉNEROS + ELENCO + TELEMETRÍA
               </p>
             </div>
           </div>
@@ -279,7 +283,7 @@ export default function LogMovieModal({
 
             {loadingDetails && (
               <p className="mt-3 font-mono text-xs text-amber-300 animate-pulse">
-                Extrayendo créditos de dirección y fotografía...
+                Extrayendo créditos de dirección, fotografía, géneros y reparto...
               </p>
             )}
           </div>
@@ -294,7 +298,7 @@ export default function LogMovieModal({
                     className="w-16 h-24 rounded-xl object-cover border border-white/15 shrink-0"
                   />
                 )}
-                <div className="min-w-0 flex-1 space-y-1">
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-extrabold text-base text-white truncate">
                       {selectedMovie.title}{' '}
@@ -309,9 +313,18 @@ export default function LogMovieModal({
                   <p className="font-mono text-[11px] text-cyan-300">
                     Dir. {selectedMovie.director} · DoP: {selectedMovie.cinematographer}
                   </p>
-                  <p className="font-mono text-[10px] text-zinc-400">
-                    Duración: {selectedMovie.runtime ? `${selectedMovie.runtime} min` : 'N/D'}
-                  </p>
+                  {selectedMovie.genres?.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {selectedMovie.genres.map((g) => (
+                        <span
+                          key={g}
+                          className="px-2 py-0.5 rounded bg-white/5 border border-white/10 font-mono text-[9px] text-zinc-300"
+                        >
+                          {g}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
