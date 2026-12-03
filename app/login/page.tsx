@@ -26,6 +26,8 @@ import {
   ChevronRight,
   Volume2,
   VolumeX,
+  Film,
+  Radio,
 } from 'lucide-react';
 
 // Carga el lienzo WebGL 3D únicamente en cliente para 0 errores SSR
@@ -56,6 +58,7 @@ export default function LoginPage() {
   const [shakeKey, setShakeKey] = useState(0);
   const [loading, setLoading] = useState(false);
   const [granted, setGranted] = useState(false);
+  const [timecode, setTimecode] = useState('00:24:00:00');
 
   const heroRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
@@ -70,6 +73,20 @@ export default function LoginPage() {
         }
       })
       .catch(() => {});
+  }, []);
+
+  // Reloj SMPTE Timecode a 24 FPS para la cabina de proyección
+  useEffect(() => {
+    let frame = 0;
+    const timer = setInterval(() => {
+      frame = (frame + 1) % (24 * 60 * 60);
+      const ff = String(frame % 24).padStart(2, '0');
+      const totalSeconds = Math.floor(frame / 24);
+      const ss = String(totalSeconds % 60).padStart(2, '0');
+      const mm = String(Math.floor(totalSeconds / 60) % 60).padStart(2, '0');
+      setTimecode(`01:${mm}:${ss}:${ff}`);
+    }, 1000 / 24);
+    return () => clearInterval(timer);
   }, []);
 
   // Coreografía de entrada estilo créditos cinematográficos con GSAP
@@ -111,8 +128,8 @@ export default function LoginPage() {
   const cardY = useMotionValue(0);
   const smoothCardX = useSpring(cardX, { stiffness: 170, damping: 22 });
   const smoothCardY = useSpring(cardY, { stiffness: 170, damping: 22 });
-  const rotateX = useTransform(smoothCardY, [-0.5, 0.5], [7, -7]);
-  const rotateY = useTransform(smoothCardX, [-0.5, 0.5], [-7, 7]);
+  const rotateX = useTransform(smoothCardY, [-0.5, 0.5], [6, -6]);
+  const rotateY = useTransform(smoothCardX, [-0.5, 0.5], [-6, 6]);
 
   const handleGlobalMouseMove = (e: React.MouseEvent<HTMLElement>) => {
     mouseX.set(e.clientX);
@@ -174,6 +191,7 @@ export default function LoginPage() {
   const col2 = movies.slice(third, third * 2);
   const col3 = movies.slice(third * 2);
   const currentMovie = movies[activeIdx];
+  const isReadyToProject = email.trim().length > 3 && password.trim().length > 3;
 
   return (
     <main
@@ -210,13 +228,13 @@ export default function LoginPage() {
               initial={{ scaleX: 0, opacity: 0 }}
               animate={{ scaleX: [0, 1.8, 1], opacity: [0, 1, 0.25] }}
               transition={{ duration: 0.85, ease: 'easeInOut' }}
-              className="absolute w-full h-[3px] bg-gradient-to-r from-transparent via-cyan-300 to-transparent shadow-[0_0_60px_#22d3ee]"
+              className="absolute w-full h-[3px] bg-linear-to-r from-transparent via-cyan-300 to-transparent shadow-[0_0_60px_#22d3ee]"
             />
             <motion.div
               initial={{ scale: 0.2, rotate: -270, opacity: 0 }}
               animate={{ scale: [0.2, 1.2, 1], rotate: 0, opacity: 1 }}
               transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-              className="p-6 rounded-full bg-gradient-to-br from-amber-500/25 to-cyan-500/20 border border-amber-400/70 text-amber-300 shadow-[0_0_100px_rgba(245,158,11,0.7)]"
+              className="p-6 rounded-full bg-linear-to-br from-amber-500/25 to-cyan-500/20 border border-amber-400/70 text-amber-300 shadow-[0_0_100px_rgba(245,158,11,0.7)]"
             >
               <Aperture className="w-16 h-16" />
             </motion.div>
@@ -250,8 +268,8 @@ export default function LoginPage() {
             />
           )}
         </AnimatePresence>
-        <div className="absolute inset-0 bg-gradient-to-r from-[#020204]/95 via-[#020204]/60 to-[#020204]/85" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#020204] via-transparent to-[#020204]/80" />
+        <div className="absolute inset-0 bg-linear-to-r from-[#020204]/95 via-[#020204]/60 to-[#020204]/85" />
+        <div className="absolute inset-0 bg-linear-to-t from-[#020204] via-transparent to-[#020204]/80" />
       </div>
 
       {/* =================================================================== */}
@@ -265,7 +283,7 @@ export default function LoginPage() {
       {movies.length > 0 && (
         <motion.div
           style={{ x: wallParallaxX, y: wallParallaxY }}
-          className="hidden lg:block fixed -top-28 -bottom-28 right-[18%] w-[54%] [perspective:1500px] z-10"
+          className="hidden lg:block fixed -top-28 -bottom-28 right-[18%] w-[54%] perspective-[1500px] z-10"
         >
           <div
             className="grid grid-cols-3 gap-5 h-full"
@@ -290,7 +308,7 @@ export default function LoginPage() {
                     whileTap={{ scale: 0.95 }}
                     onMouseEnter={() => cinemaAudio.playSprocketTick()}
                     onClick={() => selectMovie(realIndex)}
-                    className={`relative text-left rounded-2xl overflow-hidden border-2 transition-all duration-300 shadow-[0_24px_60px_rgba(0,0,0,0.95)] bg-zinc-900 aspect-[2/3] cursor-pointer group ${
+                    className={`relative text-left rounded-2xl overflow-hidden border-2 transition-all duration-300 shadow-[0_24px_60px_rgba(0,0,0,0.95)] bg-zinc-900 aspect-2/3 cursor-pointer group ${
                       isSelected
                         ? 'border-amber-400 shadow-[0_0_40px_rgba(245,158,11,0.75)] scale-[1.04] opacity-100'
                         : 'border-white/15 opacity-75 hover:opacity-100 hover:border-amber-300/70'
@@ -301,7 +319,7 @@ export default function LoginPage() {
                       alt={movie.title}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-transparent" />
+                    <div className="absolute inset-0 bg-linear-to-t from-black/90 via-black/15 to-transparent" />
                     <div className="absolute bottom-2.5 left-3 right-3">
                       <p className="font-semibold text-[11px] text-white truncate">
                         {movie.title}
@@ -332,7 +350,7 @@ export default function LoginPage() {
                     whileTap={{ scale: 0.95 }}
                     onMouseEnter={() => cinemaAudio.playSprocketTick()}
                     onClick={() => selectMovie(realIndex)}
-                    className={`relative text-left rounded-2xl overflow-hidden border-2 transition-all duration-300 shadow-[0_24px_60px_rgba(0,0,0,0.95)] bg-zinc-900 aspect-[2/3] cursor-pointer group ${
+                    className={`relative text-left rounded-2xl overflow-hidden border-2 transition-all duration-300 shadow-[0_24px_60px_rgba(0,0,0,0.95)] bg-zinc-900 aspect-2/3 cursor-pointer group ${
                       isSelected
                         ? 'border-cyan-400 shadow-[0_0_40px_rgba(34,211,238,0.75)] scale-[1.04] opacity-100'
                         : 'border-white/15 opacity-80 hover:opacity-100 hover:border-cyan-300/70'
@@ -343,7 +361,7 @@ export default function LoginPage() {
                       alt={movie.title}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-transparent" />
+                    <div className="absolute inset-0 bg-linear-to-t from-black/90 via-black/15 to-transparent" />
                     <div className="absolute bottom-2.5 left-3 right-3">
                       <p className="font-semibold text-[11px] text-white truncate">
                         {movie.title}
@@ -374,7 +392,7 @@ export default function LoginPage() {
                     whileTap={{ scale: 0.95 }}
                     onMouseEnter={() => cinemaAudio.playSprocketTick()}
                     onClick={() => selectMovie(realIndex)}
-                    className={`relative text-left rounded-2xl overflow-hidden border-2 transition-all duration-300 shadow-[0_24px_60px_rgba(0,0,0,0.95)] bg-zinc-900 aspect-[2/3] cursor-pointer group ${
+                    className={`relative text-left rounded-2xl overflow-hidden border-2 transition-all duration-300 shadow-[0_24px_60px_rgba(0,0,0,0.95)] bg-zinc-900 aspect-2/3 cursor-pointer group ${
                       isSelected
                         ? 'border-rose-400 shadow-[0_0_40px_rgba(244,63,94,0.75)] scale-[1.04] opacity-100'
                         : 'border-white/15 opacity-75 hover:opacity-100 hover:border-rose-300/70'
@@ -385,7 +403,7 @@ export default function LoginPage() {
                       alt={movie.title}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-transparent" />
+                    <div className="absolute inset-0 bg-linear-to-t from-black/90 via-black/15 to-transparent" />
                     <div className="absolute bottom-2.5 left-3 right-3">
                       <p className="font-semibold text-[11px] text-white truncate">
                         {movie.title}
@@ -441,7 +459,7 @@ export default function LoginPage() {
           </button>
         </header>
 
-        {/* Centro: Titular GSAP + Consola de Acceso 3D */}
+        {/* Centro: Titular GSAP + Consola de Proyección 35mm */}
         <div className="my-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           {/* Bloque Editorial animado con GSAP */}
           <div className="hidden lg:block lg:col-span-7 space-y-5 max-w-xl">
@@ -452,7 +470,7 @@ export default function LoginPage() {
 
             <h2 className="gsap-reveal text-5xl xl:text-6xl font-extrabold tracking-tight leading-[1.03] text-white drop-shadow-[0_8px_32px_rgba(0,0,0,0.95)]">
               El cine visto desde{' '}
-              <span className="block text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-amber-300 to-rose-400">
+              <span className="block text-transparent bg-clip-text bg-linear-to-r from-cyan-300 via-amber-300 to-rose-400">
                 la sala de montaje.
               </span>
             </h2>
@@ -464,8 +482,8 @@ export default function LoginPage() {
             </p>
           </div>
 
-          {/* Consola de Acceso Flotante con Tilt 3D y Láser Cónico */}
-          <div className="lg:col-span-5 flex justify-center lg:justify-end pointer-events-auto [perspective:1200px]">
+          {/* CONSOLA DE CABINA 35MM / CLAQUETA + VISOR ÓPTICO */}
+          <div className="lg:col-span-5 flex justify-center lg:justify-end pointer-events-auto perspective-[1200px]">
             <motion.div
               key={shakeKey}
               onMouseMove={handleCardMouseMove}
@@ -483,158 +501,242 @@ export default function LoginPage() {
                   : { opacity: 1, y: 0, scale: 1 }
               }
               transition={{ delay: 0.35, duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-              className="relative w-full max-w-md rounded-3xl p-[1.5px] overflow-hidden shadow-[0_30px_120px_rgba(0,0,0,0.95)]"
+              className="relative w-full max-w-[460px] rounded-3xl p-[1.5px] overflow-hidden shadow-[0_35px_130px_rgba(0,0,0,0.98)]"
             >
               {/* Haz láser giratorio */}
               <motion.div
                 animate={{ rotate: 360 }}
                 transition={{ duration: 7, repeat: Infinity, ease: 'linear' }}
-                className="pointer-events-none absolute -inset-[100%] bg-[conic-gradient(from_0deg,transparent_0deg,transparent_245deg,#22d3ee_285deg,#f59e0b_325deg,#f43f5e_350deg,transparent_360deg)]"
+                className="pointer-events-none absolute -inset-full bg-[conic-gradient(from_0deg,transparent_0deg,transparent_245deg,#22d3ee_285deg,#f59e0b_325deg,#f43f5e_350deg,transparent_360deg)]"
               />
 
-              <div className="relative rounded-[22.5px] bg-[#07070b]/92 backdrop-blur-2xl p-7 sm:p-8 overflow-hidden">
-                {/* Identidad */}
-                <div className="flex items-center gap-3.5 mb-7">
-                  <motion.div
-                    whileHover={{ rotate: 180, scale: 1.08 }}
-                    onMouseEnter={() => cinemaAudio.playSprocketTick()}
-                    transition={{ type: 'spring', stiffness: 220, damping: 14 }}
-                    className="p-3 rounded-2xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500 text-zinc-950 shadow-[0_0_28px_rgba(245,158,11,0.55)] cursor-pointer"
-                  >
-                    <Clapperboard className="w-6 h-6 stroke-[2.2]" />
-                  </motion.div>
-                  <div>
-                    <h1 className="text-2xl font-extrabold tracking-tight text-white">
-                      CineVault
-                    </h1>
-                    <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-cyan-300">
-                      Private Screening Room
-                    </p>
+              {/* Cuerpo metálico oscuro tipo cámara / moviola */}
+              <div className="relative rounded-[22.5px] bg-[#06060a]/95 backdrop-blur-2xl overflow-hidden">
+                {/* Textura sutil de rejilla óptica de visor */}
+                <div
+                  className="pointer-events-none absolute inset-0 opacity-[0.04]"
+                  style={{
+                    backgroundImage:
+                      'linear-gradient(to right, #ffffff 1px, transparent 1px), linear-gradient(to bottom, #ffffff 1px, transparent 1px)',
+                    backgroundSize: '28px 28px',
+                  }}
+                />
+
+                {/* Cabezal tipo Claqueta de Cine */}
+                <div className="relative border-b border-white/10 bg-zinc-950/90">
+                  {/* Franjas diagonales de claqueta */}
+                  <div
+                    className="h-2.5 w-full opacity-85"
+                    style={{
+                      backgroundImage:
+                        'repeating-linear-gradient(-45deg, #f59e0b 0px, #f59e0b 10px, #09090b 10px, #09090b 20px)',
+                    }}
+                  />
+                  {/* Barra de telemetría de rollo */}
+                  <div className="px-6 py-2.5 flex items-center justify-between font-mono text-[10px] tracking-widest text-zinc-400">
+                    <div className="flex items-center gap-2">
+                      <Film className="w-3.5 h-3.5 text-amber-400" />
+                      <span className="text-zinc-200 font-semibold">
+                        ROLL {String(activeIdx + 1).padStart(2, '0')} · 35MM
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-cyan-300">2.39:1</span>
+                      <span className="text-zinc-600">|</span>
+                      <span className="text-amber-300">24 FPS</span>
+                    </div>
                   </div>
                 </div>
 
-                {/* Formulario */}
-                <form onSubmit={handleLogin} className="space-y-4">
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="font-mono text-[11px] uppercase tracking-wider text-zinc-300">
-                        Correo de Acceso
-                      </label>
-                      {focusedField === 'email' && (
-                        <span className="font-mono text-[10px] text-cyan-400">
-                          ● ACTIVO
-                        </span>
-                      )}
-                    </div>
-                    <div
-                      className={`rounded-xl p-[1px] transition-all duration-300 ${
-                        focusedField === 'email'
-                          ? 'bg-gradient-to-r from-cyan-400 via-amber-400 to-rose-400 shadow-[0_0_20px_rgba(34,211,238,0.25)]'
-                          : 'bg-zinc-800'
-                      }`}
-                    >
-                      <input
-                        type="email"
-                        required
-                        autoComplete="email"
-                        onFocus={() => {
-                          setFocusedField('email');
-                          cinemaAudio.playSprocketTick();
-                        }}
-                        onBlur={() => setFocusedField(null)}
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        className="w-full bg-[#050508] rounded-[11px] px-4 py-3 text-sm text-white placeholder:text-zinc-600 focus:outline-none [&:-webkit-autofill]:shadow-[inset_0_0_0_1000px_#050508] [&:-webkit-autofill]:[-webkit-text-fill-color:#ffffff]"
-                        placeholder="tu@correo.com"
-                      />
-                    </div>
-                  </div>
+                {/* Perforaciones laterales de cinta de 35mm (Sprocket Holes) */}
+                <div className="pointer-events-none absolute left-2 top-16 bottom-14 flex flex-col justify-between py-2 opacity-35">
+                  {Array.from({ length: 8 }).map((_, idx) => (
+                    <span
+                      key={`sp-l-${idx}`}
+                      className="w-1.5 h-2.5 rounded-[2px] border border-zinc-500/70 bg-black/80"
+                    />
+                  ))}
+                </div>
+                <div className="pointer-events-none absolute right-2 top-16 bottom-14 flex flex-col justify-between py-2 opacity-35">
+                  {Array.from({ length: 8 }).map((_, idx) => (
+                    <span
+                      key={`sp-r-${idx}`}
+                      className="w-1.5 h-2.5 rounded-[2px] border border-zinc-500/70 bg-black/80"
+                    />
+                  ))}
+                </div>
 
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label className="font-mono text-[11px] uppercase tracking-wider text-zinc-300">
-                        Contraseña
-                      </label>
-                      {focusedField === 'password' && (
-                        <span className="font-mono text-[10px] text-amber-400">
-                          ● CIFRADO
-                        </span>
-                      )}
-                    </div>
-                    <div
-                      className={`relative rounded-xl p-[1px] transition-all duration-300 ${
-                        focusedField === 'password'
-                          ? 'bg-gradient-to-r from-amber-400 via-rose-400 to-cyan-400 shadow-[0_0_20px_rgba(245,158,11,0.25)]'
-                          : 'bg-zinc-800'
-                      }`}
-                    >
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        autoComplete="current-password"
-                        onFocus={() => {
-                          setFocusedField('password');
-                          cinemaAudio.playSprocketTick();
-                        }}
-                        onBlur={() => setFocusedField(null)}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        className="w-full bg-[#050508] rounded-[11px] pl-4 pr-11 py-3 text-sm text-white placeholder:text-zinc-600 focus:outline-none [&:-webkit-autofill]:shadow-[inset_0_0_0_1000px_#050508] [&:-webkit-autofill]:[-webkit-text-fill-color:#ffffff]"
-                        placeholder="••••••••••••"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-amber-300 transition cursor-pointer"
-                      >
-                        {showPassword ? (
-                          <EyeOff className="w-4 h-4" />
-                        ) : (
-                          <Eye className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
+                {/* Contenido interno con retículas de visor óptico */}
+                <div className="relative px-7 sm:px-8 pt-6 pb-6">
+                  {/* Retículas de encuadre en las 4 esquinas */}
+                  <span className="pointer-events-none absolute top-3 left-5 w-3 h-3 border-t-2 border-l-2 border-amber-400/50" />
+                  <span className="pointer-events-none absolute top-3 right-5 w-3 h-3 border-t-2 border-r-2 border-amber-400/50" />
+                  <span className="pointer-events-none absolute bottom-3 left-5 w-3 h-3 border-b-2 border-l-2 border-cyan-400/50" />
+                  <span className="pointer-events-none absolute bottom-3 right-5 w-3 h-3 border-b-2 border-r-2 border-cyan-400/50" />
 
-                  <AnimatePresence>
-                    {error && (
+                  {/* Identidad + Timecode SMPTE */}
+                  <div className="flex items-center justify-between gap-3 mb-6">
+                    <div className="flex items-center gap-3.5">
                       <motion.div
-                        initial={{ opacity: 0, y: -6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        className="flex items-center gap-2.5 font-mono text-[11px] text-rose-300 bg-rose-950/70 border border-rose-500/40 rounded-xl p-3"
+                        whileHover={{ rotate: 180, scale: 1.08 }}
+                        onMouseEnter={() => cinemaAudio.playSprocketTick()}
+                        transition={{ type: 'spring', stiffness: 220, damping: 14 }}
+                        className="p-3 rounded-2xl bg-linear-to-br from-amber-400 via-orange-500 to-rose-500 text-zinc-950 shadow-[0_0_28px_rgba(245,158,11,0.55)] cursor-pointer"
                       >
-                        <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                        <span>{error}</span>
+                        <Clapperboard className="w-6 h-6 stroke-[2.2]" />
                       </motion.div>
-                    )}
-                  </AnimatePresence>
-
-                  <div className="pt-2">
-                    <motion.button
-                      type="submit"
-                      disabled={loading || granted}
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.97 }}
-                      onMouseEnter={() => cinemaAudio.playSprocketTick()}
-                      className="group relative w-full overflow-hidden rounded-xl bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 p-[1px] shadow-[0_0_32px_rgba(245,158,11,0.45)] cursor-pointer disabled:opacity-50"
-                    >
-                      <div className="relative flex items-center justify-center gap-2.5 rounded-[11px] bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 group-hover:from-amber-300 group-hover:to-orange-400 py-3.5 text-zinc-950 font-bold text-sm tracking-wide transition">
-                        <span className="pointer-events-none absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 bg-gradient-to-r from-transparent via-white/55 to-transparent" />
-                        <Lock className="w-4 h-4 stroke-[2.5]" />
-                        <span>
-                          {loading ? 'VERIFICANDO...' : 'ENTRAR A LA BÓVEDA'}
-                        </span>
+                      <div>
+                        <h1 className="text-2xl font-extrabold tracking-tight text-white">
+                          CineVault
+                        </h1>
+                        <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-cyan-300">
+                          Projection Booth
+                        </p>
                       </div>
-                    </motion.button>
-                  </div>
-                </form>
+                    </div>
 
-                <div className="mt-6 pt-4 border-t border-white/[0.08] flex items-center justify-between font-mono text-[10px] text-zinc-400">
-                  <span>SINGLE-USER VAULT</span>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
-                    ● RLS LOCKED
-                  </span>
+                    {/* Contador SMPTE en vivo */}
+                    <div className="text-right bg-black/80 border border-white/10 rounded-xl px-2.5 py-1.5">
+                      <p className="font-mono text-[8px] uppercase tracking-widest text-zinc-500">
+                        TC SMPTE
+                      </p>
+                      <p className="font-mono text-[11px] font-bold text-amber-300 tabular-nums">
+                        {timecode}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Formulario */}
+                  <form onSubmit={handleLogin} className="space-y-4">
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-300">
+                          01 // Credencial de Operador
+                        </label>
+                        {focusedField === 'email' && (
+                          <span className="font-mono text-[10px] text-cyan-400">
+                            ● LENTE ENFOCADO
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className={`rounded-xl p-[1px] transition-all duration-300 ${
+                          focusedField === 'email'
+                            ? 'bg-linear-to-r from-cyan-400 via-amber-400 to-rose-400 shadow-[0_0_22px_rgba(34,211,238,0.28)]'
+                            : 'bg-zinc-800/90'
+                        }`}
+                      >
+                        <input
+                          type="email"
+                          required
+                          autoComplete="email"
+                          onFocus={() => {
+                            setFocusedField('email');
+                            cinemaAudio.playSprocketTick();
+                          }}
+                          onBlur={() => setFocusedField(null)}
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          className="w-full bg-[#040407] rounded-[11px] px-4 py-3 text-sm text-white placeholder:text-zinc-600 focus:outline-none [&:-webkit-autofill]:shadow-[inset_0_0_0_1000px_#040407] [&:-webkit-autofill]:[-webkit-text-fill-color:#ffffff]"
+                          placeholder="director@cinevault.io"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-300">
+                          02 // Llave de Bóveda
+                        </label>
+                        {focusedField === 'password' && (
+                          <span className="font-mono text-[10px] text-amber-400">
+                            ● OBTURADOR ARMADO
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className={`relative rounded-xl p-[1px] transition-all duration-300 ${
+                          focusedField === 'password'
+                            ? 'bg-linear-to-r from-amber-400 via-rose-400 to-cyan-400 shadow-[0_0_22px_rgba(245,158,11,0.28)]'
+                            : 'bg-zinc-800/90'
+                        }`}
+                      >
+                        <input
+                          type={showPassword ? 'text' : 'password'}
+                          required
+                          autoComplete="current-password"
+                          onFocus={() => {
+                            setFocusedField('password');
+                            cinemaAudio.playSprocketTick();
+                          }}
+                          onBlur={() => setFocusedField(null)}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          className="w-full bg-[#040407] rounded-[11px] pl-4 pr-11 py-3 text-sm text-white placeholder:text-zinc-600 focus:outline-none [&:-webkit-autofill]:shadow-[inset_0_0_0_1000px_#040407] [&:-webkit-autofill]:[-webkit-text-fill-color:#ffffff]"
+                          placeholder="••••••••••••"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword(!showPassword)}
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-amber-300 transition cursor-pointer"
+                        >
+                          {showPassword ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <AnimatePresence>
+                      {error && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          className="flex items-center gap-2.5 font-mono text-[11px] text-rose-300 bg-rose-950/75 border border-rose-500/40 rounded-xl p-3"
+                        >
+                          <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                          <span>{error}</span>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+
+                    <div className="pt-2">
+                      <motion.button
+                        type="submit"
+                        disabled={loading || granted}
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.97 }}
+                        onMouseEnter={() => cinemaAudio.playSprocketTick()}
+                        className="group relative w-full overflow-hidden rounded-xl bg-linear-to-r from-amber-400 via-orange-500 to-rose-500 p-[1px] shadow-[0_0_32px_rgba(245,158,11,0.45)] cursor-pointer disabled:opacity-50"
+                      >
+                        <div className="relative flex items-center justify-center gap-2.5 rounded-[11px] bg-linear-to-r from-amber-400 via-amber-500 to-orange-500 group-hover:from-amber-300 group-hover:to-orange-400 py-3.5 text-zinc-950 font-bold text-sm tracking-wide transition">
+                          <span className="pointer-events-none absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 bg-linear-to-r from-transparent via-white/55 to-transparent" />
+                          <Lock className="w-4 h-4 stroke-[2.5]" />
+                          <span>
+                            {loading ? 'CARGANDO ROLLO...' : 'ENCENDER PROYECTOR'}
+                          </span>
+                        </div>
+                      </motion.button>
+                    </div>
+                  </form>
+
+                  {/* Pie de cabina con estado dinámico */}
+                  <div className="mt-5 pt-3.5 border-t border-white/8 flex items-center justify-between font-mono text-[10px]">
+                    <span className="flex items-center gap-1.5 text-zinc-400">
+                      <Radio
+                        className={`w-3 h-3 ${
+                          isReadyToProject ? 'text-amber-400 animate-pulse' : 'text-zinc-500'
+                        }`}
+                      />
+                      {isReadyToProject ? 'GATE READY' : 'STANDBY // VAULT'}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
+                      ● RLS LOCKED
+                    </span>
+                  </div>
                 </div>
               </div>
             </motion.div>
