@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import {
   ResponsiveContainer,
@@ -37,7 +37,7 @@ interface TechnicalTelemetryProps {
   onOpenVault?: () => void;
 }
 
-export default function TechnicalTelemetry({
+function TechnicalTelemetryComponent({
   logs,
   selectedLog,
   onOpenVault,
@@ -327,7 +327,6 @@ export default function TechnicalTelemetry({
     <section className="space-y-6">
       {/* FILA 1: 4 TARJETAS DESTACADAS DE IDENTIDAD CINÉFILA */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* KPI 1: Volumen & Metraje (Clicable hacia Bóveda Activa) */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
@@ -363,7 +362,6 @@ export default function TechnicalTelemetry({
           </div>
         </motion.div>
 
-        {/* KPI 2: Director Favorito */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
@@ -392,7 +390,6 @@ export default function TechnicalTelemetry({
           </div>
         </motion.div>
 
-        {/* KPI 3: Actor Favorito del Mes */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
@@ -421,7 +418,6 @@ export default function TechnicalTelemetry({
           </div>
         </motion.div>
 
-        {/* KPI 4: Género Más Mirado */}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
@@ -478,9 +474,15 @@ export default function TechnicalTelemetry({
             </div>
           </div>
 
-          <div className="h-[250px] w-full">
+          <div className="h-[260px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <RadarChart cx="50%" cy="50%" outerRadius="74%" data={stats.radarData}>
+              <RadarChart
+                cx="50%"
+                cy="50%"
+                outerRadius="68%"
+                margin={{ top: 16, right: 28, bottom: 16, left: 28 }}
+                data={stats.radarData}
+              >
                 <PolarGrid stroke="#27272a" />
                 <PolarAngleAxis
                   dataKey="axis"
@@ -489,6 +491,7 @@ export default function TechnicalTelemetry({
                 <PolarRadiusAxis
                   angle={90}
                   domain={[0, 10]}
+                  tickCount={4}
                   tick={{ fill: '#71717a', fontSize: 9 }}
                 />
                 <Radar
@@ -498,6 +501,7 @@ export default function TechnicalTelemetry({
                   fill="#22d3ee"
                   fillOpacity={0.22}
                   strokeWidth={2}
+                  isAnimationActive={false}
                 />
                 {selectedLog && (
                   <Radar
@@ -507,6 +511,7 @@ export default function TechnicalTelemetry({
                     fill="#f59e0b"
                     fillOpacity={0.28}
                     strokeWidth={2}
+                    isAnimationActive={false}
                   />
                 )}
                 <Tooltip
@@ -556,6 +561,7 @@ export default function TechnicalTelemetry({
                     stroke="#22d3ee"
                     strokeWidth={2}
                     fill="url(#pulseGrad)"
+                    isAnimationActive={false}
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -705,7 +711,7 @@ export default function TechnicalTelemetry({
                       axisLine={false}
                       tickLine={false}
                     />
-                    <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+                    <Bar dataKey="count" radius={[4, 4, 0, 0]} isAnimationActive={false}>
                       {stats.decadeData.map((_, idx) => (
                         <Cell
                           key={idx}
@@ -737,3 +743,6 @@ export default function TechnicalTelemetry({
     </section>
   );
 }
+
+const TechnicalTelemetry = memo(TechnicalTelemetryComponent);
+export default TechnicalTelemetry;
