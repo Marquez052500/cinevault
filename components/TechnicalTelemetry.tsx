@@ -37,6 +37,29 @@ interface TechnicalTelemetryProps {
   onOpenVault?: () => void;
 }
 
+const RADAR_ANGLE_TICK = {
+  fill: '#f4f4f5',
+  fontSize: 11,
+  fontWeight: 600,
+  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+};
+
+const RADAR_RADIUS_TICK = {
+  fill: '#a1a1aa',
+  fontSize: 9,
+  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+};
+
+const STUDIO_TOOLTIP_STYLE = {
+  backgroundColor: '#07080e',
+  borderColor: 'rgba(251, 191, 36, 0.28)',
+  borderRadius: '12px',
+  color: '#f4f4f5',
+  fontSize: '11px',
+  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+  boxShadow: '0 12px 32px rgba(0, 0, 0, 0.65)',
+};
+
 function TechnicalTelemetryComponent({
   logs,
   selectedLog,
@@ -314,7 +337,7 @@ function TechnicalTelemetryComponent({
 
   if (!stats) {
     return (
-      <div className="rounded-3xl border border-white/10 bg-zinc-950/80 backdrop-blur-xl p-10 text-center">
+      <div className="rounded-3xl border border-amber-400/20 bg-[#07080e]/90 p-10 text-center">
         <Activity className="w-8 h-8 text-amber-400 mx-auto mb-3 animate-pulse" />
         <p className="font-mono text-xs uppercase tracking-widest text-zinc-400">
           Sin rollos cargados · Registra tu primera película para encender la cabina de telemetría
@@ -325,122 +348,138 @@ function TechnicalTelemetryComponent({
 
   return (
     <section className="space-y-6">
-      {/* FILA 1: 4 TARJETAS DESTACADAS DE IDENTIDAD CINÉFILA */}
+      {/* FILA 1: 4 TARJETAS MASTER DE IDENTIDAD CINÉFILA */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {/* KPI 1: Volumen & Metraje */}
         <motion.div
-          initial={{ opacity: 0, y: 14 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35 }}
+          transition={{ duration: 0.3 }}
           whileHover={{ y: -3 }}
           onClick={onOpenVault}
-          className="group relative overflow-hidden rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 hover:border-cyan-400/60 p-4.5 transition-colors cursor-pointer"
+          className="group relative overflow-hidden rounded-2xl bg-linear-to-b from-[#0c111d] to-[#07080e] border border-cyan-400/25 hover:border-cyan-400/70 p-5 shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition-all cursor-pointer"
         >
-          <div className="pointer-events-none absolute -right-6 -top-6 w-24 h-24 rounded-full bg-cyan-500/10 blur-2xl" />
+          <div className="absolute inset-x-0 top-0 h-0.5 bg-linear-to-r from-cyan-400 via-sky-400 to-transparent" />
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-cyan-300/90 font-semibold">
                   Bóveda Activa
                 </p>
-                <span className="font-mono text-[9px] text-cyan-400 group-hover:translate-x-0.5 transition-transform">
+                <span className="font-mono text-[10px] text-cyan-300 group-hover:translate-x-0.5 transition-transform">
                   ABRIR ▸
                 </span>
               </div>
-              <p className="text-2xl font-black text-white mt-1">
+              <p className="text-3xl font-black text-white mt-1.5 tracking-tight tabular-nums">
                 {stats.totalMovies}{' '}
-                <span className="text-xs font-mono font-normal text-zinc-400">
+                <span className="text-xs font-mono font-medium text-zinc-400">
                   rollos · {stats.totalHours}h
                 </span>
               </p>
-              <p className="font-mono text-[10px] text-cyan-300 mt-1">
-                Índice global: {stats.globalAvg}/10 · {stats.strongestAxis.axis}
+              <p className="font-mono text-[11px] text-zinc-300 mt-1.5 tabular-nums">
+                Índice <span className="text-cyan-300 font-bold">{stats.globalAvg}/10</span> · {stats.strongestAxis.axis}
               </p>
             </div>
-            <div className="p-2.5 rounded-xl bg-cyan-500/15 border border-cyan-500/30 text-cyan-300">
+            <div className="p-2.5 rounded-xl bg-cyan-400/12 border border-cyan-400/30 text-cyan-300 shrink-0">
               <Film className="w-5 h-5" />
             </div>
           </div>
         </motion.div>
 
+        {/* KPI 2: Director Favorito */}
         <motion.div
-          initial={{ opacity: 0, y: 14 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.05 }}
+          transition={{ duration: 0.35, delay: 0.04 }}
           whileHover={{ y: -3 }}
-          className="relative overflow-hidden rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 hover:border-amber-400/40 p-4.5 transition-colors"
+          className="relative overflow-hidden rounded-2xl bg-linear-to-b from-[#141009] to-[#07080e] border border-amber-400/25 hover:border-amber-400/60 p-5 shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition-all"
         >
-          <div className="pointer-events-none absolute -right-6 -top-6 w-24 h-24 rounded-full bg-amber-500/10 blur-2xl" />
+          <div className="absolute inset-x-0 top-0 h-0.5 bg-linear-to-r from-amber-400 via-orange-400 to-transparent" />
           <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+            <div className="min-w-0 flex-1">
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-amber-300/90 font-semibold">
                 Director Favorito
               </p>
-              <p className="text-lg font-black text-white mt-1 truncate">
+              <p className="text-xl font-extrabold text-white mt-1.5 tracking-tight leading-snug">
                 {stats.favoriteDirector?.name || 'Pendiente'}
               </p>
-              <p className="font-mono text-[10px] text-amber-300 mt-1 truncate">
-                {stats.favoriteDirector
-                  ? `Nota ${stats.favoriteDirector.avg}/10 · ${stats.favoriteDirector.bestMovie}`
-                  : 'Registra más obras'}
+              <p className="font-mono text-[11px] text-zinc-300 mt-1.5 truncate">
+                {stats.favoriteDirector ? (
+                  <>
+                    <span className="text-amber-300 font-bold">{stats.favoriteDirector.avg}/10</span> · {stats.favoriteDirector.bestMovie}
+                  </>
+                ) : (
+                  'Registra más obras'
+                )}
               </p>
             </div>
-            <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 shrink-0">
+            <div className="p-2.5 rounded-xl bg-amber-400/12 border border-amber-400/30 text-amber-300 shrink-0">
               <Clapperboard className="w-5 h-5" />
             </div>
           </div>
         </motion.div>
 
+        {/* KPI 3: Actor del Mes */}
         <motion.div
-          initial={{ opacity: 0, y: 14 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: 0.1 }}
+          transition={{ duration: 0.4, delay: 0.08 }}
           whileHover={{ y: -3 }}
-          className="relative overflow-hidden rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 hover:border-rose-400/40 p-4.5 transition-colors"
+          className="relative overflow-hidden rounded-2xl bg-linear-to-b from-[#160b12] to-[#07080e] border border-rose-400/25 hover:border-rose-400/60 p-5 shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition-all"
         >
-          <div className="pointer-events-none absolute -right-6 -top-6 w-24 h-24 rounded-full bg-rose-500/10 blur-2xl" />
+          <div className="absolute inset-x-0 top-0 h-0.5 bg-linear-to-r from-rose-400 via-pink-400 to-transparent" />
           <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                Actor del Mes ({stats.latestMonth || 'Actual'})
+            <div className="min-w-0 flex-1">
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-rose-300/90 font-semibold">
+                Actor del Mes · {stats.latestMonth || 'Actual'}
               </p>
-              <p className="text-lg font-black text-white mt-1 truncate">
+              <p className="text-xl font-extrabold text-white mt-1.5 tracking-tight leading-snug">
                 {stats.actorOfTheMonth?.name || 'Sin datos de elenco'}
               </p>
-              <p className="font-mono text-[10px] text-rose-300 mt-1 truncate">
-                {stats.actorOfTheMonth
-                  ? `${stats.actorOfTheMonth.count} aparición(es) · ${stats.actorOfTheMonth.movies[0]}`
-                  : 'Registra una película nueva'}
+              <p className="font-mono text-[11px] text-zinc-300 mt-1.5 truncate">
+                {stats.actorOfTheMonth ? (
+                  <>
+                    <span className="text-rose-300 font-bold">{stats.actorOfTheMonth.count}x</span> · {stats.actorOfTheMonth.movies[0]}
+                  </>
+                ) : (
+                  'Registra una película nueva'
+                )}
               </p>
             </div>
-            <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 shrink-0">
+            <div className="p-2.5 rounded-xl bg-rose-400/12 border border-rose-400/30 text-rose-300 shrink-0">
               <UserCheck className="w-5 h-5" />
             </div>
           </div>
         </motion.div>
 
+        {/* KPI 4: Género Dominante */}
         <motion.div
-          initial={{ opacity: 0, y: 14 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.15 }}
+          transition={{ duration: 0.45, delay: 0.12 }}
           whileHover={{ y: -3 }}
-          className="relative overflow-hidden rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 hover:border-emerald-400/40 p-4.5 transition-colors"
+          className="relative overflow-hidden rounded-2xl bg-linear-to-b from-[#091512] to-[#07080e] border border-emerald-400/25 hover:border-emerald-400/60 p-5 shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition-all"
         >
-          <div className="pointer-events-none absolute -right-6 -top-6 w-24 h-24 rounded-full bg-emerald-500/10 blur-2xl" />
+          <div className="absolute inset-x-0 top-0 h-0.5 bg-linear-to-r from-emerald-400 via-teal-400 to-transparent" />
           <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
+            <div className="min-w-0 flex-1">
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-emerald-300/90 font-semibold">
                 Género Dominante
               </p>
-              <p className="text-lg font-black text-white mt-1 truncate">
+              <p className="text-xl font-extrabold text-white mt-1.5 tracking-tight leading-snug">
                 {stats.favoriteGenre?.name || 'Sin etiquetas'}
               </p>
-              <p className="font-mono text-[10px] text-emerald-300 mt-1 truncate">
-                {stats.favoriteGenre
-                  ? `${stats.favoriteGenre.pct}% de tus visionados · Prom. ${stats.favoriteGenre.avg}`
-                  : 'Se extrae automático de TMDB'}
+              <p className="font-mono text-[11px] text-zinc-300 mt-1.5 truncate tabular-nums">
+                {stats.favoriteGenre ? (
+                  <>
+                    <span className="text-emerald-300 font-bold">{stats.favoriteGenre.pct}%</span> del archivo · ★ {stats.favoriteGenre.avg}
+                  </>
+                ) : (
+                  'Se extrae automático de TMDB'
+                )}
               </p>
             </div>
-            <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 shrink-0">
+            <div className="p-2.5 rounded-xl bg-emerald-400/12 border border-emerald-400/30 text-emerald-300 shrink-0">
               <Tags className="w-5 h-5" />
             </div>
           </div>
@@ -449,25 +488,26 @@ function TechnicalTelemetryComponent({
 
       {/* FILA 2: RADAR DE ADN + RANKING DIRECTORES/DoP + GÉNEROS Y ELENCO */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-4 rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 flex flex-col justify-between">
+        {/* Columna Izquierda: Radar + Pulso Mensual */}
+        <div className="lg:col-span-4 rounded-2xl bg-[#07080e]/95 border border-white/12 p-5 flex flex-col justify-between shadow-[0_12px_32px_rgba(0,0,0,0.4)]">
           <div className="flex items-start justify-between gap-2 mb-2">
-            <div>
-              <h3 className="font-bold text-sm text-white flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-amber-400" />
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-sm text-white tracking-tight flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
                 Radar de ADN Técnico
               </h3>
-              <p className="font-mono text-[10px] text-zinc-400 truncate max-w-[230px]">
+              <p className="font-mono text-[10px] text-zinc-400 mt-0.5 truncate">
                 {selectedLog
                   ? `${selectedLog.movies.title} vs. Bóveda`
                   : 'Promedio técnico en 5 ejes'}
               </p>
             </div>
-            <div className="flex flex-col items-end gap-1 font-mono text-[9px]">
-              <span className="inline-flex items-center gap-1.5 text-cyan-300">
+            <div className="flex flex-col items-end gap-1 font-mono text-[9px] shrink-0">
+              <span className="inline-flex items-center gap-1.5 text-cyan-300 font-semibold">
                 <span className="w-2 h-2 rounded-full bg-cyan-400" /> BÓVEDA
               </span>
               {selectedLog && (
-                <span className="inline-flex items-center gap-1.5 text-amber-300">
+                <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold">
                   <span className="w-2 h-2 rounded-full bg-amber-400" /> ACTIVA
                 </span>
               )}
@@ -483,16 +523,13 @@ function TechnicalTelemetryComponent({
                 margin={{ top: 16, right: 28, bottom: 16, left: 28 }}
                 data={stats.radarData}
               >
-                <PolarGrid stroke="#27272a" />
-                <PolarAngleAxis
-                  dataKey="axis"
-                  tick={{ fill: '#e4e4e7', fontSize: 11, fontFamily: 'monospace' }}
-                />
+                <PolarGrid stroke="rgba(255,255,255,0.12)" />
+                <PolarAngleAxis dataKey="axis" tick={RADAR_ANGLE_TICK} />
                 <PolarRadiusAxis
                   angle={90}
                   domain={[0, 10]}
                   tickCount={4}
-                  tick={{ fill: '#71717a', fontSize: 9 }}
+                  tick={RADAR_RADIUS_TICK}
                 />
                 <Radar
                   name="Promedio Bóveda"
@@ -514,47 +551,31 @@ function TechnicalTelemetryComponent({
                     isAnimationActive={false}
                   />
                 )}
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#09090b',
-                    borderColor: 'rgba(255,255,255,0.15)',
-                    borderRadius: '12px',
-                    fontSize: '11px',
-                    fontFamily: 'monospace',
-                  }}
-                />
+                <Tooltip contentStyle={STUDIO_TOOLTIP_STYLE} />
               </RadarChart>
             </ResponsiveContainer>
           </div>
 
-          <div className="pt-3 border-t border-white/10">
+          <div className="pt-3.5 border-t border-white/10">
             <div className="flex items-center justify-between mb-2">
-              <span className="font-mono text-[10px] uppercase text-zinc-400 flex items-center gap-1.5">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-300 flex items-center gap-1.5 font-semibold">
                 <TrendingUp className="w-3.5 h-3.5 text-cyan-400" /> Pulso Mensual
               </span>
-              <span className="font-mono text-[10px] text-zinc-500">
+              <span className="font-mono text-[10px] text-zinc-400">
                 Obras / Mes
               </span>
             </div>
-            <div className="h-[65px] w-full">
+            <div className="h-[68px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={stats.monthlyTrend}>
                   <defs>
                     <linearGradient id="pulseGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.45} />
+                      <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.5} />
                       <stop offset="95%" stopColor="#22d3ee" stopOpacity={0} />
                     </linearGradient>
                   </defs>
                   <XAxis dataKey="month" hide />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#09090b',
-                      borderColor: 'rgba(255,255,255,0.15)',
-                      borderRadius: '8px',
-                      fontSize: '10px',
-                      fontFamily: 'monospace',
-                    }}
-                  />
+                  <Tooltip contentStyle={STUDIO_TOOLTIP_STYLE} />
                   <Area
                     type="monotone"
                     dataKey="count"
@@ -569,32 +590,36 @@ function TechnicalTelemetryComponent({
           </div>
         </div>
 
-        <div className="lg:col-span-4 rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-5">
+        {/* Columna Central: Ranking Directores + DoP */}
+        <div className="lg:col-span-4 rounded-2xl bg-[#07080e]/95 border border-white/12 p-5 space-y-5 shadow-[0_12px_32px_rgba(0,0,0,0.4)]">
           <div>
-            <div className="flex items-center gap-2 mb-3">
-              <Award className="w-4 h-4 text-amber-400" />
-              <h3 className="font-bold text-sm text-white">
-                Ranking de Directores
-              </h3>
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <Award className="w-4 h-4 text-amber-400" />
+                <h3 className="font-extrabold text-sm text-white tracking-tight">
+                  Ranking de Directores
+                </h3>
+              </div>
+              <span className="font-mono text-[9px] text-zinc-400 uppercase">TOP 5</span>
             </div>
             <div className="space-y-2">
               {stats.topDirectors.map((dir, i) => (
                 <div
                   key={dir.name}
-                  className="flex items-center justify-between gap-2 rounded-xl bg-black/60 border border-white/5 hover:border-amber-400/30 px-3 py-2 transition"
+                  className="flex items-center justify-between gap-2.5 rounded-xl bg-white/[0.025] border border-white/8 hover:border-amber-400/35 px-3 py-2 transition"
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">
-                      <span className="font-mono text-[10px] text-amber-400 mr-1.5">
+                    <p className="text-xs font-bold text-white truncate">
+                      <span className="font-mono text-[10px] text-amber-400 mr-1.5 tabular-nums">
                         0{i + 1}
                       </span>
                       {dir.name}
                     </p>
-                    <p className="font-mono text-[10px] text-zinc-400 truncate">
+                    <p className="font-mono text-[10px] text-zinc-400 truncate mt-0.5">
                       {dir.count} {dir.count === 1 ? 'obra' : 'obras'} · {dir.bestMovie}
                     </p>
                   </div>
-                  <span className="font-mono text-xs font-bold text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-lg shrink-0">
+                  <span className="font-mono text-xs font-extrabold text-amber-300 bg-amber-400/12 border border-amber-400/30 px-2.5 py-1 rounded-lg shrink-0 tabular-nums">
                     {dir.avg}
                   </span>
                 </div>
@@ -602,28 +627,31 @@ function TechnicalTelemetryComponent({
             </div>
           </div>
 
-          <div className="pt-3 border-t border-white/10">
-            <div className="flex items-center gap-2 mb-3">
-              <Camera className="w-4 h-4 text-cyan-400" />
-              <h3 className="font-bold text-sm text-white">
-                Directores de Fotografía (DoP)
-              </h3>
+          <div className="pt-4 border-t border-white/10">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <Camera className="w-4 h-4 text-cyan-400" />
+                <h3 className="font-extrabold text-sm text-white tracking-tight">
+                  Directores de Fotografía (DoP)
+                </h3>
+              </div>
+              <span className="font-mono text-[9px] text-zinc-400 uppercase">FOTO</span>
             </div>
             <div className="space-y-2">
               {stats.topDops.slice(0, 3).map((dop) => (
                 <div
                   key={dop.name}
-                  className="flex items-center justify-between gap-2 rounded-xl bg-black/60 border border-white/5 hover:border-cyan-400/30 px-3 py-2 transition"
+                  className="flex items-center justify-between gap-2.5 rounded-xl bg-white/[0.025] border border-white/8 hover:border-cyan-400/35 px-3 py-2 transition"
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">
+                    <p className="text-xs font-bold text-white truncate">
                       {dop.name}
                     </p>
-                    <p className="font-mono text-[10px] text-zinc-400 truncate">
+                    <p className="font-mono text-[10px] text-zinc-400 truncate mt-0.5">
                       {dop.bestMovie}
                     </p>
                   </div>
-                  <span className="font-mono text-xs font-bold text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 px-2 py-0.5 rounded-lg shrink-0">
+                  <span className="font-mono text-xs font-extrabold text-cyan-300 bg-cyan-400/12 border border-cyan-400/30 px-2.5 py-1 rounded-lg shrink-0 tabular-nums">
                     {dop.avgPhoto}
                   </span>
                 </div>
@@ -632,23 +660,24 @@ function TechnicalTelemetryComponent({
           </div>
         </div>
 
-        <div className="lg:col-span-4 rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-5">
+        {/* Columna Derecha: Géneros + Elenco + Décadas y Pantallas */}
+        <div className="lg:col-span-4 rounded-2xl bg-[#07080e]/95 border border-white/12 p-5 space-y-5 shadow-[0_12px_32px_rgba(0,0,0,0.4)]">
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="font-bold text-sm text-white flex items-center gap-2">
+              <h3 className="font-extrabold text-sm text-white tracking-tight flex items-center gap-2">
                 <Tags className="w-4 h-4 text-emerald-400" />
                 Géneros Más Mirados
               </h3>
-              <span className="font-mono text-[10px] text-zinc-500">FRECUENCIA</span>
+              <span className="font-mono text-[9px] text-zinc-400 uppercase">FRECUENCIA</span>
             </div>
             {stats.topGenres.length > 0 ? (
               <div className="space-y-2.5">
                 {stats.topGenres.map((g) => (
                   <div key={g.name} className="space-y-1">
-                    <div className="flex justify-between font-mono text-[10px]">
-                      <span className="text-zinc-200 font-semibold">{g.name}</span>
+                    <div className="flex justify-between font-mono text-[10px] tabular-nums">
+                      <span className="text-zinc-100 font-semibold">{g.name}</span>
                       <span className="text-zinc-400">
-                        {g.count} ({g.pct}%) · ★ {g.avg}
+                        {g.count} ({g.pct}%) · <span className="text-amber-300">★ {g.avg}</span>
                       </span>
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
@@ -667,13 +696,13 @@ function TechnicalTelemetryComponent({
             )}
           </div>
 
-          <div className="pt-3 border-t border-white/10">
+          <div className="pt-4 border-t border-white/10">
             <div className="flex items-center justify-between mb-2.5">
-              <h3 className="font-bold text-sm text-white flex items-center gap-2">
+              <h3 className="font-extrabold text-sm text-white tracking-tight flex items-center gap-2">
                 <UserCheck className="w-4 h-4 text-rose-400" />
                 Elenco Destacado
               </h3>
-              <span className="font-mono text-[9px] text-rose-300">
+              <span className="font-mono text-[10px] text-rose-300 tabular-nums">
                 {stats.latestMonth}
               </span>
             </div>
@@ -683,10 +712,10 @@ function TechnicalTelemetryComponent({
                   <span
                     key={actor.name}
                     title={`Películas: ${actor.movies.join(', ')}`}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-black/70 border border-white/10 hover:border-rose-400/40 font-mono text-[10px] text-zinc-200 transition"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/[0.03] border border-white/10 hover:border-rose-400/40 font-mono text-[10px] text-zinc-200 transition"
                   >
-                    <span>{actor.name}</span>
-                    <span className="text-rose-300 font-bold">×{actor.count}</span>
+                    <span className="font-medium">{actor.name}</span>
+                    <span className="text-rose-300 font-extrabold tabular-nums">×{actor.count}</span>
                   </span>
                 ))}
               </div>
@@ -697,17 +726,17 @@ function TechnicalTelemetryComponent({
             )}
           </div>
 
-          <div className="pt-3 border-t border-white/10 grid grid-cols-2 gap-4 items-center">
+          <div className="pt-4 border-t border-white/10 grid grid-cols-2 gap-4 items-center">
             <div>
-              <p className="font-mono text-[10px] uppercase text-zinc-400 mb-2">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 mb-2 font-semibold">
                 Décadas
               </p>
-              <div className="h-[75px] w-full">
+              <div className="h-[76px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={stats.decadeData}>
                     <XAxis
                       dataKey="decade"
-                      tick={{ fill: '#a1a1aa', fontSize: 9, fontFamily: 'monospace' }}
+                      tick={{ fill: '#d4d4d8', fontSize: 9, fontFamily: 'monospace' }}
                       axisLine={false}
                       tickLine={false}
                     />
@@ -725,10 +754,10 @@ function TechnicalTelemetryComponent({
             </div>
 
             <div>
-              <p className="font-mono text-[10px] uppercase text-zinc-400 mb-2 flex items-center gap-1">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 mb-2 flex items-center gap-1 font-semibold">
                 <MonitorPlay className="w-3 h-3 text-amber-400" /> Pantallas
               </p>
-              <div className="space-y-1.5 font-mono text-[10px]">
+              <div className="space-y-1.5 font-mono text-[10px] tabular-nums">
                 {stats.formatData.map((f) => (
                   <div key={f.name} className="flex justify-between text-zinc-300">
                     <span>{f.name}</span>
