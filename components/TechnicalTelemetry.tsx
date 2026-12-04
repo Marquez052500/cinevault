@@ -16,6 +16,9 @@ import {
   Layers,
   Repeat,
   X,
+  Globe2,
+  Hourglass,
+  Sparkles,
 } from 'lucide-react';
 
 interface TechnicalTelemetryProps {
@@ -31,6 +34,10 @@ interface ArchiveModalState {
 }
 
 type CastFilter = 'ALL' | 'FEMALE' | 'MALE';
+
+interface MovieWithRuntime extends WatchLogEntry {
+  runtimeMinutes: number;
+}
 
 const KNOWN_ACTRESSES = new Set([
   'scarlett johansson',
@@ -85,6 +92,107 @@ const KNOWN_ACTRESSES = new Set([
   'penelope cruz',
 ]);
 
+const COUNTRY_NAMES: Record<string, string> = {
+  US: 'Estados Unidos',
+  GB: 'Reino Unido',
+  FR: 'Francia',
+  JP: 'Japón',
+  KR: 'Corea del Sur',
+  DE: 'Alemania',
+  ES: 'España',
+  IT: 'Italia',
+  CA: 'Canadá',
+  AU: 'Australia',
+  CN: 'China',
+  HK: 'Hong Kong',
+  IN: 'India',
+  BR: 'Brasil',
+  MX: 'México',
+  AR: 'Argentina',
+  CO: 'Colombia',
+  SE: 'Suecia',
+  DK: 'Dinamarca',
+  NO: 'Noruega',
+  BE: 'Bélgica',
+  NL: 'Países Bajos',
+  CH: 'Suiza',
+  IE: 'Irlanda',
+  NZ: 'Nueva Zelanda',
+  RU: 'Rusia',
+  PL: 'Polonia',
+  TH: 'Tailandia',
+  TW: 'Taiwán',
+};
+
+function formatCountryCode(raw: string): { code: string; label: string } {
+  const clean = raw.trim();
+  const upper = clean.toUpperCase();
+  if (COUNTRY_NAMES[upper]) {
+    return { code: upper, label: COUNTRY_NAMES[upper] };
+  }
+  return {
+    code: upper.slice(0, 2) || 'INT',
+    label: clean,
+  };
+}
+
+function extractMovieCountries(movie: unknown): { code: string; label: string }[] {
+  if (!movie || typeof movie !== 'object') return [];
+  const m = movie as Record<string, unknown>;
+  const results: { code: string; label: string }[] = [];
+
+  if (Array.isArray(m.origin_country)) {
+    m.origin_country.forEach((entry) => {
+      if (typeof entry === 'string' && entry.trim()) {
+        results.push(formatCountryCode(entry));
+      }
+    });
+  }
+
+  if (Array.isArray(m.countries)) {
+    m.countries.forEach((entry) => {
+      if (typeof entry === 'string' && entry.trim()) {
+        results.push(formatCountryCode(entry));
+      }
+    });
+  }
+
+  if (Array.isArray(m.production_countries)) {
+    m.production_countries.forEach((entry) => {
+      if (typeof entry === 'string' && entry.trim()) {
+        results.push(formatCountryCode(entry));
+      } else if (entry && typeof entry === 'object') {
+        const obj = entry as Record<string, unknown>;
+        const iso = typeof obj.iso_3166_1 === 'string' ? obj.iso_3166_1 : '';
+        const name = typeof obj.name === 'string' ? obj.name : '';
+        if (iso || name) {
+          const parsed = formatCountryCode(iso || name);
+          results.push({
+            code: parsed.code,
+            label: name || parsed.label,
+          });
+        }
+      }
+    });
+  }
+
+  const seen = new Set<string>();
+  return results.filter((item) => {
+    const key = `${item.code}-${item.label.toLowerCase()}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function formatMinutesLabel(mins: number): string {
+  if (!mins || mins <= 0) return '—';
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem > 0 ? `${h}h ${rem}m` : `${h}h`;
+}
+
 const AXIS_CONFIG = [
   {
     key: 'cinematography' as const,
@@ -132,11 +240,18 @@ function TechnicalTelemetryComponent({
 
     const n = logs.length;
 
-    const moviesWithRuntime = logs.filter(
-      (item) => typeof item.movies?.runtime === 'number' && item.movies.runtime > 0
-    );
+    const moviesWithRuntime: MovieWithRuntime[] = logs
+      .filter(
+        (item): item is MovieWithRuntime =>
+          typeof item.movies?.runtime === 'number' && item.movies.runtime > 0
+      )
+      .map((item) => ({
+        ...item,
+        runtimeMinutes: item.movies.runtime as number,
+      }));
+
     const totalMinutes = moviesWithRuntime.reduce(
-      (acc, item) => acc + (item.movies?.runtime || 0),
+      (acc, item) => acc + item.runtimeMinutes,
       0
     );
     const totalHours = (totalMinutes / 60).toFixed(1);
@@ -144,6 +259,15 @@ function TechnicalTelemetryComponent({
       moviesWithRuntime.length > 0
         ? Math.round(totalMinutes / moviesWithRuntime.length)
         : 0;
+
+    const sortedByRuntime = [...moviesWithRuntime].sort(
+      (a, b) => b.runtimeMinutes - a.runtimeMinutes
+    );
+    const longestMovie = sortedByRuntime[0] || null;
+    const shortestMovie =
+      sortedByRuntime.length > 0
+        ? sortedByRuntime[sortedByRuntime.length - 1]
+        : null;
 
     const avgAxes = {
       cinematography: 0,
@@ -182,6 +306,16 @@ function TechnicalTelemetryComponent({
       }
     >();
     const genreMap = new Map<string, { count: number; totalScore: number }>();
+    const countryMap = new Map<
+      string,
+      {
+        code: string;
+        label: string;
+        count: number;
+        totalScore: number;
+        logs: WatchLogEntry[];
+      }
+    >();
     const actorGlobalMap = new Map<
       string,
       {
@@ -224,6 +358,25 @@ function TechnicalTelemetryComponent({
         genreMap.set(g, {
           count: prevG.count + 1,
           totalScore: prevG.totalScore + score,
+        });
+      });
+
+      const countries = extractMovieCountries(log.movies);
+      countries.forEach((c) => {
+        const key = c.code;
+        const prevC = countryMap.get(key) || {
+          code: c.code,
+          label: c.label,
+          count: 0,
+          totalScore: 0,
+          logs: [],
+        };
+        countryMap.set(key, {
+          code: c.code,
+          label: prevC.label || c.label,
+          count: prevC.count + 1,
+          totalScore: prevC.totalScore + score,
+          logs: [...prevC.logs, log],
         });
       });
 
@@ -376,6 +529,20 @@ function TechnicalTelemetryComponent({
 
     const favoriteGenre = topGenres[0] || null;
 
+    const topCountries = Array.from(countryMap.values())
+      .map((c) => ({
+        code: c.code,
+        label: c.label,
+        count: c.count,
+        pct: Math.min(100, Math.round((c.count / n) * 100)),
+        avg: Number((c.totalScore / c.count).toFixed(2)),
+        logs: [...c.logs].sort((a, b) => getDisplayScore(b) - getDisplayScore(a)),
+      }))
+      .sort((a, b) => b.count - a.count || b.avg - a.avg)
+      .slice(0, 6);
+
+    const maxCountryCount = Math.max(...topCountries.map((c) => c.count), 1);
+
     const topActors = Array.from(actorGlobalMap.entries())
       .map(([name, val]) => ({
         name,
@@ -415,6 +582,8 @@ function TechnicalTelemetryComponent({
       totalMovies: n,
       totalHours,
       avgRuntime,
+      longestMovie,
+      shortestMovie,
       rewatchCount,
       rewatchPct,
       thisYearCount,
@@ -428,6 +597,8 @@ function TechnicalTelemetryComponent({
       topDirectors,
       topDops,
       topGenres,
+      topCountries,
+      maxCountryCount,
       topActors,
       featuredPosters,
       decadeData,
@@ -484,7 +655,7 @@ function TechnicalTelemetryComponent({
     <section className="space-y-6">
       {/* FILA 1: 4 TARJETAS PRINCIPALES — DISEÑO CABINA EXTREMA */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
-        {/* 1. BÓVEDA ACTIVA (CYAN ELÉCTRICO) */}
+        {/* 1. BÓVEDA ACTIVA */}
         <div className="group relative">
           <div className="pointer-events-none absolute -inset-1 rounded-[26px] bg-linear-to-r from-cyan-400/35 via-sky-500/20 to-indigo-500/35 opacity-60 blur-lg group-hover:opacity-100 transition duration-500" />
           <motion.div
@@ -548,7 +719,7 @@ function TechnicalTelemetryComponent({
           </motion.div>
         </div>
 
-        {/* 2. DIRECTOR MÁS VISTO (ORO / ÁMBAR CINEMA) */}
+        {/* 2. DIRECTOR MÁS VISTO */}
         <div className="group relative">
           <div className="pointer-events-none absolute -inset-1 rounded-[26px] bg-linear-to-r from-amber-400/40 via-orange-500/25 to-yellow-300/35 opacity-60 blur-lg group-hover:opacity-100 transition duration-500" />
           <motion.div
@@ -624,7 +795,7 @@ function TechnicalTelemetryComponent({
           </motion.div>
         </div>
 
-        {/* 3. INTÉRPRETE / ACTRIZ / ACTOR (FUCSIA / ROSA NEÓN) */}
+        {/* 3. INTÉRPRETE / ACTRIZ / ACTOR */}
         <div className="group relative">
           <div className="pointer-events-none absolute -inset-1 rounded-[26px] bg-linear-to-r from-rose-500/40 via-fuchsia-500/25 to-pink-400/35 opacity-60 blur-lg group-hover:opacity-100 transition duration-500" />
           <motion.div
@@ -720,7 +891,7 @@ function TechnicalTelemetryComponent({
           </motion.div>
         </div>
 
-        {/* 4. GÉNERO DOMINANTE (ESMERALDA NEÓN) */}
+        {/* 4. GÉNERO DOMINANTE */}
         <div className="group relative">
           <div className="pointer-events-none absolute -inset-1 rounded-[26px] bg-linear-to-r from-emerald-400/35 via-teal-400/20 to-lime-400/30 opacity-60 blur-lg group-hover:opacity-100 transition duration-500" />
           <motion.div
@@ -781,44 +952,97 @@ function TechnicalTelemetryComponent({
         </div>
       </div>
 
-      {/* FILA 2: RADIOGRAFÍA DE ARCHIVO + RANKINGS CON PÓSTER + GÉNEROS, DÉCADAS Y RITMO */}
+      {/* FILA 2: CUADRÍCULA 2x2 DE DURACIÓN + RANKINGS + GÉNEROS, PAÍSES Y DÉCADAS */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Columna Izquierda: Radiografía de los Rollos + Años de Estreno */}
+        {/* Columna Izquierda: Cuadrícula 2x2 (Más Larga, Más Corta, Promedio, Rewatch) + Ejes Técnicos + Años */}
         <div className="lg:col-span-4 rounded-2xl bg-[#07080d] border border-white/12 p-6 flex flex-col justify-between shadow-[0_14px_36px_rgba(0,0,0,0.55)] space-y-6">
-          <div className="space-y-4">
+          <div className="space-y-5">
             <div className="flex items-center justify-between">
               <h3 className="font-extrabold text-base text-white tracking-tight flex items-center gap-2">
                 <Layers className="w-4 h-4 text-cyan-400" />
                 Radiografía de los {stats.totalMovies} Rollos
               </h3>
+              <span className="font-mono text-[10px] text-cyan-300 font-bold tabular-nums">
+                {stats.totalHours}h
+              </span>
             </div>
 
+            {/* CUADRÍCULA 2x2: MÁS LARGA / MÁS CORTA / DURACIÓN PROM. / REWATCH */}
             <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5">
-                <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-cyan-400" /> Duración Prom.
+              {/* 1. Película más larga */}
+              <div className="rounded-xl bg-amber-400/[0.06] border border-amber-400/25 p-3 flex flex-col justify-between min-h-[104px]">
+                <p className="font-mono text-[9px] uppercase tracking-wider text-amber-300 font-black flex items-center gap-1">
+                  <Hourglass className="w-3 h-3 shrink-0" /> Más Larga
                 </p>
-                <p className="text-2xl font-black text-white mt-1 tabular-nums">
+                {stats.longestMovie ? (
+                  <>
+                    <p
+                      title={`${stats.longestMovie.movies?.title} (${stats.longestMovie.runtimeMinutes} min)`}
+                      className="text-xs font-black text-white line-clamp-2 mt-1 leading-snug"
+                    >
+                      {stats.longestMovie.movies?.title}
+                    </p>
+                    <p className="font-mono text-[11px] font-extrabold text-amber-300 mt-1 tabular-nums">
+                      {stats.longestMovie.runtimeMinutes} min (
+                      {formatMinutesLabel(stats.longestMovie.runtimeMinutes)})
+                    </p>
+                  </>
+                ) : (
+                  <p className="font-mono text-xs text-zinc-400 mt-2">Sin datos</p>
+                )}
+              </div>
+
+              {/* 2. Película más corta */}
+              <div className="rounded-xl bg-cyan-400/[0.06] border border-cyan-400/25 p-3 flex flex-col justify-between min-h-[104px]">
+                <p className="font-mono text-[9px] uppercase tracking-wider text-cyan-300 font-black flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 shrink-0" /> Más Corta
+                </p>
+                {stats.shortestMovie ? (
+                  <>
+                    <p
+                      title={`${stats.shortestMovie.movies?.title} (${stats.shortestMovie.runtimeMinutes} min)`}
+                      className="text-xs font-black text-white line-clamp-2 mt-1 leading-snug"
+                    >
+                      {stats.shortestMovie.movies?.title}
+                    </p>
+                    <p className="font-mono text-[11px] font-extrabold text-cyan-300 mt-1 tabular-nums">
+                      {stats.shortestMovie.runtimeMinutes} min (
+                      {formatMinutesLabel(stats.shortestMovie.runtimeMinutes)})
+                    </p>
+                  </>
+                ) : (
+                  <p className="font-mono text-xs text-zinc-400 mt-2">Sin datos</p>
+                )}
+              </div>
+
+              {/* 3. Duración promedio */}
+              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 flex flex-col justify-between min-h-[86px]">
+                <p className="font-mono text-[9px] uppercase tracking-wider text-zinc-400 flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-cyan-400 shrink-0" /> Duración Prom.
+                </p>
+                <p className="text-xl font-black text-white mt-1 tabular-nums">
                   {stats.avgRuntime > 0 ? `${stats.avgRuntime} min` : '—'}
                 </p>
-                <p className="font-mono text-[11px] text-cyan-300 mt-0.5 tabular-nums">
-                  {stats.totalHours} horas en total
+                <p className="font-mono text-[10px] text-cyan-300 tabular-nums">
+                  {stats.totalHours}h en total
                 </p>
               </div>
 
-              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5">
-                <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-                  <Repeat className="w-3.5 h-3.5 text-amber-400" /> Rewatch
+              {/* 4. Rewatch */}
+              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 flex flex-col justify-between min-h-[86px]">
+                <p className="font-mono text-[9px] uppercase tracking-wider text-zinc-400 flex items-center gap-1">
+                  <Repeat className="w-3 h-3 text-amber-400 shrink-0" /> Rewatch
                 </p>
-                <p className="text-2xl font-black text-white mt-1 tabular-nums">
+                <p className="text-xl font-black text-white mt-1 tabular-nums">
                   {stats.rewatchPct}%
                 </p>
-                <p className="font-mono text-[11px] text-amber-300 mt-0.5 tabular-nums">
+                <p className="font-mono text-[10px] text-amber-300 tabular-nums">
                   {stats.rewatchCount} revisionados
                 </p>
               </div>
             </div>
 
+            {/* Ejes técnicos */}
             <div className="space-y-3 pt-1">
               <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
                 <span>PROMEDIO POR EJE TÉCNICO</span>
@@ -876,7 +1100,7 @@ function TechnicalTelemetryComponent({
           </div>
         </div>
 
-        {/* Columna Central: Ranking Directores + DoP con Pósteres */}
+        {/* Columna Central: Ranking Directores + DoP + Elenco Más Repetido */}
         <div className="lg:col-span-4 rounded-2xl bg-[#07080d] border border-white/12 p-6 space-y-5 shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
           <div>
             <div className="flex items-center justify-between mb-3">
@@ -978,41 +1202,6 @@ function TechnicalTelemetryComponent({
               ))}
             </div>
           </div>
-        </div>
-
-        {/* Columna Derecha: Géneros + Elenco + Décadas Interactivas + Ritmo */}
-        <div className="lg:col-span-4 rounded-2xl bg-[#07080d] border border-white/12 p-6 space-y-5 shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="font-extrabold text-base text-white tracking-tight flex items-center gap-2">
-                <Tags className="w-4 h-4 text-emerald-400" />
-                Géneros Más Mirados
-              </h3>
-              <span className="font-mono text-[10px] text-zinc-400 uppercase">
-                FRECUENCIA
-              </span>
-            </div>
-
-            <div className="space-y-2.5">
-              {stats.topGenres.map((g) => (
-                <div key={g.name} className="space-y-1">
-                  <div className="flex justify-between font-mono text-[11px] tabular-nums">
-                    <span className="text-zinc-100 font-semibold">{g.name}</span>
-                    <span className="text-zinc-400">
-                      {g.count} ({g.pct}%) ·{' '}
-                      <span className="text-amber-300 font-bold">★ {g.avg}</span>
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-zinc-900 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-linear-to-r from-emerald-400 via-cyan-400 to-amber-400"
-                      style={{ width: `${Math.min(100, g.pct)}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
 
           <div className="pt-4 border-t border-white/10">
             <div className="flex items-center justify-between mb-2.5">
@@ -1061,8 +1250,119 @@ function TechnicalTelemetryComponent({
               ))}
             </div>
           </div>
+        </div>
 
-          {/* Décadas interactivas + Ritmo de visionado */}
+        {/* Columna Derecha: Géneros + Geografía (Países TMDB) + Décadas Interactivas */}
+        <div className="lg:col-span-4 rounded-2xl bg-[#07080d] border border-white/12 p-6 space-y-5 shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
+          {/* Géneros */}
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-extrabold text-base text-white tracking-tight flex items-center gap-2">
+                <Tags className="w-4 h-4 text-emerald-400" />
+                Géneros Más Mirados
+              </h3>
+              <span className="font-mono text-[10px] text-zinc-400 uppercase">
+                FRECUENCIA
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              {stats.topGenres.map((g) => (
+                <div key={g.name} className="space-y-1">
+                  <div className="flex justify-between font-mono text-[11px] tabular-nums">
+                    <span className="text-zinc-100 font-semibold">{g.name}</span>
+                    <span className="text-zinc-400">
+                      {g.count} ({g.pct}%) ·{' '}
+                      <span className="text-amber-300 font-bold">★ {g.avg}</span>
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-zinc-900 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-linear-to-r from-emerald-400 via-cyan-400 to-amber-400"
+                      style={{ width: `${Math.min(100, g.pct)}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* GEOGRAFÍA DE PAÍSES MÁS MIRADOS (TMDB) — BARRAS + BADGES */}
+          <div className="pt-4 border-t border-white/10 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-extrabold text-sm text-white tracking-tight flex items-center gap-2">
+                <Globe2 className="w-4 h-4 text-sky-400" />
+                Geografía · Países (TMDB)
+              </h3>
+              <span className="font-mono text-[10px] text-sky-300 font-bold uppercase">
+                % BÓVEDA
+              </span>
+            </div>
+
+            {stats.topCountries.length > 0 ? (
+              <div className="space-y-2.5">
+                {stats.topCountries.map((country) => {
+                  const proportionalWidth = Math.max(
+                    8,
+                    Math.round((country.count / stats.maxCountryCount) * 100)
+                  );
+                  return (
+                    <button
+                      key={country.code}
+                      type="button"
+                      onClick={() =>
+                        setArchiveModal({
+                          eyebrow: `PELÍCULAS DE ${country.label.toUpperCase()}`,
+                          title: `${country.label} (${country.code})`,
+                          items: country.logs,
+                        })
+                      }
+                      className="w-full text-left rounded-xl bg-white/[0.02] hover:bg-sky-400/10 border border-white/8 hover:border-sky-400/40 p-2.5 transition space-y-1.5 cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="px-1.5 py-0.5 rounded bg-sky-400/15 border border-sky-400/35 font-mono text-[10px] font-black text-sky-300 shrink-0">
+                            {country.code}
+                          </span>
+                          <span className="text-xs font-bold text-white truncate">
+                            {country.label}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] tabular-nums">
+                          <span className="px-1.5 py-0.5 rounded-md bg-white/8 text-zinc-200 font-extrabold">
+                            {country.pct}%
+                          </span>
+                          <span className="text-zinc-400 text-[10px]">
+                            ({country.count})
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="h-2 w-full rounded-full bg-zinc-900 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-linear-to-r from-sky-400 via-cyan-300 to-indigo-400"
+                          style={{ width: `${proportionalWidth}%` }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-xl bg-sky-400/[0.04] border border-sky-400/20 p-3 space-y-1">
+                <p className="font-mono text-[11px] text-sky-200 font-bold">
+                  Sin datos de país en las películas cargadas
+                </p>
+                <p className="font-mono text-[10px] text-zinc-400 leading-relaxed">
+                  Guarda <span className="text-sky-300">origin_country</span> o{' '}
+                  <span className="text-sky-300">production_countries</span> desde TMDB para activar el mapa de países.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Décadas interactivas + Ritmo de registro */}
           <div className="pt-4 border-t border-white/10 space-y-4">
             <div>
               <div className="flex items-center justify-between mb-2.5">
@@ -1131,7 +1431,7 @@ function TechnicalTelemetryComponent({
         </div>
       </div>
 
-      {/* MODAL UNIFICADO: DÉCADA / DIRECTOR MÁS VISTO / INTÉRPRETE */}
+      {/* MODAL UNIFICADO: DÉCADA / DIRECTOR / INTÉRPRETE / PAÍS */}
       {archiveModal && (
         <div
           onClick={() => setArchiveModal(null)}
