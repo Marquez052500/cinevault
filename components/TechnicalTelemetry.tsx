@@ -30,6 +30,61 @@ interface ArchiveModalState {
   items: WatchLogEntry[];
 }
 
+type CastFilter = 'ALL' | 'FEMALE' | 'MALE';
+
+const KNOWN_ACTRESSES = new Set([
+  'scarlett johansson',
+  'jennifer lawrence',
+  'emma stone',
+  'margot robbie',
+  'sigourney weaver',
+  'jodie foster',
+  'uma thurman',
+  'nicole kidman',
+  'charlize theron',
+  'amy adams',
+  'saoirse ronan',
+  'florence pugh',
+  'anne hathaway',
+  'cate blanchett',
+  'kate winslet',
+  'natalie portman',
+  'sandra bullock',
+  'julia roberts',
+  'meryl streep',
+  'viola davis',
+  'zendaya',
+  'ana de armas',
+  'rebecca ferguson',
+  'emily blunt',
+  'rachel mcadams',
+  'keira knightley',
+  'halle berry',
+  'michelle rodriguez',
+  'gal gadot',
+  'bryce dallas howard',
+  'jennifer connelly',
+  'naomi watts',
+  'julianne moore',
+  'helena bonham carter',
+  'toni collette',
+  'anya taylor-joy',
+  'aubrey plaza',
+  'elizabeth olsen',
+  'brie larson',
+  'dakota fanning',
+  'elle fanning',
+  'chloë grace moretz',
+  'chloe grace moretz',
+  'kirsten dunst',
+  'drew barrymore',
+  'cameron diaz',
+  'angelina jolie',
+  'salma hayek',
+  'penélope cruz',
+  'penelope cruz',
+]);
+
 const AXIS_CONFIG = [
   {
     key: 'cinematography' as const,
@@ -70,6 +125,7 @@ function TechnicalTelemetryComponent({
   const [archiveModal, setArchiveModal] = useState<ArchiveModalState | null>(
     null
   );
+  const [castFilter, setCastFilter] = useState<CastFilter>('ALL');
 
   const stats = useMemo(() => {
     if (logs.length === 0) return null;
@@ -297,8 +353,14 @@ function TechnicalTelemetryComponent({
         }))
         .sort((a, b) => b.count - a.count || b.avg - a.avg)[0] || null;
 
-    const mostWatchedActor =
+    const featuredCastPerson =
       Array.from(actorGlobalMap.entries())
+        .filter(([name]) => {
+          const lower = name.toLowerCase().trim();
+          if (castFilter === 'FEMALE') return KNOWN_ACTRESSES.has(lower);
+          if (castFilter === 'MALE') return !KNOWN_ACTRESSES.has(lower);
+          return true;
+        })
         .map(([name, val]) => ({
           name,
           count: val.count,
@@ -383,7 +445,7 @@ function TechnicalTelemetryComponent({
       strongestAxis,
       axisMetrics,
       mostWatchedDirector,
-      mostWatchedActor,
+      featuredCastPerson,
       favoriteGenre,
       latestMonth,
       topDirectors,
@@ -395,7 +457,7 @@ function TechnicalTelemetryComponent({
       maxDecadeCount,
       topReleaseYears,
     };
-  }, [logs]);
+  }, [logs, castFilter]);
 
   const openDecadeModal = (decade: string) => {
     const startYear = Number(decade.replace('s', ''));
@@ -426,6 +488,20 @@ function TechnicalTelemetryComponent({
       </div>
     );
   }
+
+  const castTitleLabel =
+    castFilter === 'FEMALE'
+      ? 'Actriz Más Vista'
+      : castFilter === 'MALE'
+      ? 'Actor Más Visto'
+      : 'Intérprete Más Visto';
+
+  const castModalEyebrow =
+    castFilter === 'FEMALE'
+      ? 'PELÍCULAS DE LA ACTRIZ MÁS VISTA'
+      : castFilter === 'MALE'
+      ? 'PELÍCULAS DEL ACTOR MÁS VISTO'
+      : 'PELÍCULAS DEL INTÉRPRETE MÁS VISTO';
 
   return (
     <section className="space-y-6">
@@ -547,20 +623,20 @@ function TechnicalTelemetryComponent({
           transition={{ duration: 0.36, delay: 0.08 }}
           whileHover={{ y: -3 }}
           onClick={() => {
-            if (!stats.mostWatchedActor) return;
+            if (!stats.featuredCastPerson) return;
             setArchiveModal({
-              eyebrow: 'PELÍCULAS DEL ACTOR MÁS VISTO',
-              title: stats.mostWatchedActor.name,
-              items: stats.mostWatchedActor.logs,
+              eyebrow: castModalEyebrow,
+              title: stats.featuredCastPerson.name,
+              items: stats.featuredCastPerson.logs,
             });
           }}
           className="group relative overflow-hidden rounded-2xl bg-linear-to-br from-[#1a0b14] via-[#09090d] to-[#06070b] border border-rose-400/35 hover:border-rose-400/75 p-5 shadow-[0_14px_34px_rgba(0,0,0,0.5)] transition-all cursor-pointer"
         >
           <div className="flex items-start gap-3.5">
-            {stats.mostWatchedActor?.posters?.[0] ? (
+            {stats.featuredCastPerson?.posters?.[0] ? (
               <img
-                src={stats.mostWatchedActor.posters[0]!}
-                alt={stats.mostWatchedActor.name}
+                src={stats.featuredCastPerson.posters[0]!}
+                alt={stats.featuredCastPerson.name}
                 loading="lazy"
                 decoding="async"
                 className="w-16 h-24 rounded-lg object-cover border border-rose-400/40 shrink-0 shadow-md"
@@ -572,29 +648,50 @@ function TechnicalTelemetryComponent({
             )}
 
             <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-rose-300 font-bold">
-                  Actor Más Visto
+              <div className="flex items-center justify-between gap-1.5">
+                <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-rose-300 font-bold truncate">
+                  {castTitleLabel}
                 </p>
-                {stats.mostWatchedActor && (
-                  <span className="font-mono text-[10px] text-rose-300 group-hover:translate-x-0.5 transition-transform shrink-0">
-                    VER ({stats.mostWatchedActor.count}) ▸
-                  </span>
-                )}
+                <div
+                  className="flex items-center gap-0.5 shrink-0"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {[
+                    { id: 'ALL', label: 'Todo' },
+                    { id: 'FEMALE', label: 'Actriz' },
+                    { id: 'MALE', label: 'Actor' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setCastFilter(tab.id as CastFilter)}
+                      className={`px-1.5 py-0.5 rounded font-mono text-[9px] font-bold transition cursor-pointer ${
+                        castFilter === tab.id
+                          ? 'bg-rose-400 text-zinc-950'
+                          : 'bg-white/5 text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
               </div>
+
               <p
-                title={stats.mostWatchedActor?.name || ''}
+                title={stats.featuredCastPerson?.name || ''}
                 className="text-lg font-black text-white mt-1 tracking-tight leading-snug line-clamp-2"
               >
-                {stats.mostWatchedActor?.name || 'Sin datos de elenco'}
+                {stats.featuredCastPerson?.name || 'Sin coincidencias'}
               </p>
               <p className="font-mono text-xs text-rose-300 font-extrabold mt-1 tabular-nums">
-                {stats.mostWatchedActor
-                  ? `${stats.mostWatchedActor.count} películas · ★ ${stats.mostWatchedActor.avg}`
-                  : 'Registra una película nueva'}
+                {stats.featuredCastPerson
+                  ? `${stats.featuredCastPerson.count} películas · ★ ${stats.featuredCastPerson.avg}`
+                  : 'Agrega más títulos'}
               </p>
               <p className="font-mono text-[11px] text-zinc-400 truncate mt-0.5">
-                {stats.mostWatchedActor?.movies?.[0] || ''}
+                {stats.featuredCastPerson
+                  ? `${stats.featuredCastPerson.movies?.[0] || ''} · VER (${stats.featuredCastPerson.count}) ▸`
+                  : ''}
               </p>
             </div>
           </div>
@@ -974,7 +1071,7 @@ function TechnicalTelemetryComponent({
         </div>
       </div>
 
-      {/* MODAL UNIFICADO: DÉCADA / DIRECTOR MÁS VISTO / ACTOR MÁS VISTO */}
+      {/* MODAL UNIFICADO: DÉCADA / DIRECTOR MÁS VISTO / INTÉRPRETE */}
       {archiveModal && (
         <div
           onClick={() => setArchiveModal(null)}
