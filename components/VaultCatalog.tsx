@@ -22,12 +22,14 @@ import {
   SlidersHorizontal,
   ChevronDown,
   X,
+  Pencil,
 } from 'lucide-react';
 
 interface VaultCatalogProps {
   logs: WatchLogEntry[];
   selectedId: string | null;
   onSelectLog: (id: string) => void;
+  onEditLog?: (log: WatchLogEntry) => void;
   onDeleteLog: (id: string) => void;
   deletingId: string | null;
 }
@@ -60,6 +62,7 @@ export default function VaultCatalog({
   logs,
   selectedId,
   onSelectLog,
+  onEditLog,
   onDeleteLog,
   deletingId,
 }: VaultCatalogProps) {
@@ -345,7 +348,7 @@ export default function VaultCatalog({
         </div>
       </div>
 
-      {/* Grilla Full-Width (6 columnas en escritorio, cero espacio negro muerto) */}
+      {/* Grilla Full-Width */}
       <div className="space-y-6">
         {filteredLogs.length === 0 ? (
           <div className="rounded-2xl bg-[#090a10]/90 border border-dashed border-white/15 p-12 text-center space-y-3">
@@ -519,10 +522,24 @@ export default function VaultCatalog({
                   <p className="font-mono text-[11px] text-zinc-400">
                     DoP: {selectedLog.movies?.cinematographer}
                   </p>
-                  <div className="pt-1">
+                  <div className="pt-1 flex flex-wrap items-center gap-2">
                     <span className="px-2.5 py-1 rounded-lg bg-amber-400/15 border border-amber-400/40 font-mono text-xs font-extrabold text-amber-300">
                       Nota TMDB: {getDisplayScore(selectedLog)} / 10
                     </span>
+
+                    {onEditLog && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInspectorOpen(false);
+                          onEditLog(selectedLog);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 font-mono text-xs font-bold text-cyan-300 transition cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>Editar calificación</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

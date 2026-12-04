@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { cinemaAudio } from '@/lib/cinemaAudio';
-import { WatchFormat } from '@/types/vault';
+import { WatchFormat, WatchLogEntry } from '@/types/vault';
 import {
   X,
   Search,
@@ -13,10 +13,12 @@ import {
   Trash2,
   CheckCircle2,
   Camera,
+  Pencil,
 } from 'lucide-react';
 
 interface LogMovieModalProps {
   open: boolean;
+  editingLog?: WatchLogEntry | null;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -43,6 +45,7 @@ interface SelectedMovieDetails {
 
 export default function LogMovieModal({
   open,
+  editingLog = null,
   onClose,
   onSaved,
 }: LogMovieModalProps) {
@@ -55,11 +58,11 @@ export default function LogMovieModal({
   const [watchedAt, setWatchedAt] = useState('');
   const [format, setFormat] = useState<WatchFormat>('PC');
   const [rewatch, setRewatch] = useState(false);
-  const [cinematography, setCinematography] = useState(8);
-  const [screenplay, setScreenplay] = useState(8);
-  const [sound, setSound] = useState(8);
-  const [direction, setDirection] = useState(8);
-  const [pacing, setPacing] = useState(8);
+  const [cinematography, setCinematography] = useState(7);
+  const [screenplay, setScreenplay] = useState(7);
+  const [sound, setSound] = useState(7);
+  const [direction, setDirection] = useState(7);
+  const [pacing, setPacing] = useState(7);
   const [personalNote, setPersonalNote] = useState('');
 
   const [addSceneNote, setAddSceneNote] = useState(false);
@@ -72,10 +75,41 @@ export default function LogMovieModal({
   const [error, setError] = useState<string | null>(null);
 
   const supabase = createClient();
+  const isEditing = Boolean(editingLog);
 
   useEffect(() => {
-    setWatchedAt(new Date().toISOString().slice(0, 10));
-  }, []);
+    setError(null);
+    if (editingLog) {
+      setSelectedMovie(null);
+      setResults([]);
+      setWatchedAt(editingLog.watched_at || new Date().toISOString().slice(0, 10));
+      setFormat(editingLog.format || 'PC');
+      setRewatch(Boolean(editingLog.rewatch));
+      setCinematography(editingLog.cinematography ?? 7);
+      setScreenplay(editingLog.screenplay ?? 7);
+      setSound(editingLog.sound ?? 7);
+      setDirection(editingLog.direction ?? 7);
+      setPacing(editingLog.pacing ?? 7);
+      setPersonalNote(editingLog.personal_note || '');
+      setAddSceneNote(false);
+      setAnalysisNote('');
+    } else {
+      setSelectedMovie(null);
+      setResults([]);
+      setQuery('');
+      setWatchedAt(new Date().toISOString().slice(0, 10));
+      setFormat('PC');
+      setRewatch(false);
+      setCinematography(7);
+      setScreenplay(7);
+      setSound(7);
+      setDirection(7);
+      setPacing(7);
+      setPersonalNote('');
+      setAddSceneNote(false);
+      setAnalysisNote('');
+    }
+  }, [editingLog, open]);
 
   if (!open) return null;
 
@@ -113,7 +147,7 @@ export default function LogMovieModal({
 
   const handleSaveLog = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedMovie) return;
+    if (!isEditing && !selectedMovie) return;
 
     setSaving(true);
     setError(null);
@@ -129,63 +163,98 @@ export default function LogMovieModal({
         return;
       }
 
-      const { data: movieRow, error: movieErr } = await supabase
-        .from('movies')
-        .upsert(
-          {
-            tmdb_id: selectedMovie.tmdb_id,
-            title: selectedMovie.title,
-            release_year: selectedMovie.release_year,
-            director: selectedMovie.director,
-            cinematographer: selectedMovie.cinematographer,
-            poster_url: selectedMovie.poster_url,
-            runtime: selectedMovie.runtime,
-            overview: selectedMovie.overview,
-            genres: selectedMovie.genres || [],
-            cast_members: selectedMovie.cast_members || [],
-          },
-          { onConflict: 'tmdb_id' }
-        )
-        .select('id')
-        .single();
+      if (isEditing && editingLog) {
+        const { error: updateErr } = await supabase
+          .from('watch_logs')
+          .update({
+            watched_at: watchedAt || new Date().toISOString().slice(0, 10),
+            format,
+            rewatch,
+            cinematography,
+            screenplay,
+            sound,
+            direction,
+            pacing,
+            personal_note: personalNote.trim() || null,
+          })
+          .eq('id', editingLog.id);
 
-      if (movieErr || !movieRow) {
-        throw new Error(movieErr?.message || 'Error guardando película');
-      }
+        if (updateErr) {
+          throw new Error(updateErr.message || 'Error actualizando calificación');
+        }
 
-      const { data: logRow, error: logErr } = await supabase
-        .from('watch_logs')
-        .insert({
-          user_id: user.id,
-          movie_id: movieRow.id,
-          watched_at: watchedAt || new Date().toISOString().slice(0, 10),
-          format,
-          rewatch,
-          cinematography,
-          screenplay,
-          sound,
-          direction,
-          pacing,
-          personal_note: personalNote.trim() || null,
-        })
-        .select('id')
-        .single();
+        if (addSceneNote && analysisNote.trim()) {
+          const { error: sceneErr } = await supabase.from('scene_notes').insert({
+            log_id: editingLog.id,
+            user_id: user.id,
+            shot_type: shotType,
+            color_palette: palette,
+            analysis_note: analysisNote.trim(),
+          });
 
-      if (logErr || !logRow) {
-        throw new Error(logErr?.message || 'Error guardando registro técnico');
-      }
+          if (sceneErr) {
+            throw new Error(sceneErr.message);
+          }
+        }
+      } else if (selectedMovie) {
+        const { data: movieRow, error: movieErr } = await supabase
+          .from('movies')
+          .upsert(
+            {
+              tmdb_id: selectedMovie.tmdb_id,
+              title: selectedMovie.title,
+              release_year: selectedMovie.release_year,
+              director: selectedMovie.director,
+              cinematographer: selectedMovie.cinematographer,
+              poster_url: selectedMovie.poster_url,
+              runtime: selectedMovie.runtime,
+              overview: selectedMovie.overview,
+              genres: selectedMovie.genres || [],
+              cast_members: selectedMovie.cast_members || [],
+            },
+            { onConflict: 'tmdb_id' }
+          )
+          .select('id')
+          .single();
 
-      if (addSceneNote && analysisNote.trim()) {
-        const { error: sceneErr } = await supabase.from('scene_notes').insert({
-          log_id: logRow.id,
-          user_id: user.id,
-          shot_type: shotType,
-          color_palette: palette,
-          analysis_note: analysisNote.trim(),
-        });
+        if (movieErr || !movieRow) {
+          throw new Error(movieErr?.message || 'Error guardando película');
+        }
 
-        if (sceneErr) {
-          throw new Error(sceneErr.message);
+        const { data: logRow, error: logErr } = await supabase
+          .from('watch_logs')
+          .insert({
+            user_id: user.id,
+            movie_id: movieRow.id,
+            watched_at: watchedAt || new Date().toISOString().slice(0, 10),
+            format,
+            rewatch,
+            cinematography,
+            screenplay,
+            sound,
+            direction,
+            pacing,
+            personal_note: personalNote.trim() || null,
+          })
+          .select('id')
+          .single();
+
+        if (logErr || !logRow) {
+          throw new Error(logErr?.message || 'Error guardando registro técnico');
+        }
+
+        if (addSceneNote && analysisNote.trim()) {
+          const { error: sceneErr } = await supabase.from('scene_notes').insert({
+            log_id: logRow.id,
+            user_id: user.id,
+            shot_type: shotType,
+            color_palette: palette,
+            analysis_note: analysisNote.trim(),
+          });
+
+          if (sceneErr) {
+            throw new Error(sceneErr.message);
+          }
         }
       }
 
@@ -204,18 +273,28 @@ export default function LogMovieModal({
     5
   ).toFixed(2);
 
+  const showForm = isEditing || Boolean(selectedMovie);
+
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xl flex items-center justify-center p-4 overflow-y-auto">
       <div className="relative w-full max-w-2xl rounded-3xl bg-[#08090e] border border-white/15 shadow-[0_30px_120px_rgba(0,0,0,0.95)] overflow-hidden my-auto">
         <div className="px-6 py-4 bg-zinc-950 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <Film className="w-5 h-5 text-amber-400" />
+            {isEditing ? (
+              <Pencil className="w-5 h-5 text-cyan-400" />
+            ) : (
+              <Film className="w-5 h-5 text-amber-400" />
+            )}
             <div>
               <h2 className="font-bold text-base text-white">
-                Registrar Nuevo Rollo en Bóveda
+                {isEditing
+                  ? 'Editar Calificación de Rollo'
+                  : 'Registrar Nuevo Rollo en Bóveda'}
               </h2>
               <p className="font-mono text-[10px] text-zinc-400">
-                METADATOS TMDB + GÉNEROS + ELENCO + TELEMETRÍA
+                {isEditing
+                  ? 'AJUSTA LOS 5 EJES TÉCNICOS · FECHA · PANTALLA · APUNTES'
+                  : 'METADATOS TMDB + GÉNEROS + ELENCO + TELEMETRÍA'}
               </p>
             </div>
           </div>
@@ -229,104 +308,139 @@ export default function LogMovieModal({
         </div>
 
         <div className="p-6 max-h-[82vh] overflow-y-auto space-y-6">
-          <div>
-            <form onSubmit={handleSearch} className="flex gap-2">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Buscar película en TMDB (ej. Blade Runner 2049, Parasite...)"
-                  className="w-full bg-zinc-950 border border-white/15 focus:border-amber-400/70 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={searching}
-                className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs font-mono uppercase tracking-wider transition cursor-pointer disabled:opacity-50"
-              >
-                {searching ? 'BUSCANDO...' : 'BUSCAR'}
-              </button>
-            </form>
-
-            {results.length > 0 && (
-              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {results.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelectResult(item.id)}
-                    className="flex items-center gap-3 p-2 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 hover:border-amber-400/50 text-left transition cursor-pointer"
-                  >
-                    {item.poster_path ? (
-                      <img
-                        src={`https://image.tmdb.org/t/p/w92${item.poster_path}`}
-                        alt={item.title}
-                        className="w-9 h-13 rounded-lg object-cover shrink-0"
-                      />
-                    ) : (
-                      <div className="w-9 h-13 rounded-lg bg-zinc-800 shrink-0" />
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-white truncate">
-                        {item.title}
-                      </p>
-                      <p className="font-mono text-[10px] text-zinc-400">
-                        {item.release_date?.slice(0, 4) || 'S/F'}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {loadingDetails && (
-              <p className="mt-3 font-mono text-xs text-amber-300 animate-pulse">
-                Extrayendo créditos de dirección, fotografía, géneros y reparto...
-              </p>
-            )}
-          </div>
-
-          {selectedMovie && (
-            <form onSubmit={handleSaveLog} className="space-y-6">
-              <div className="flex items-center gap-4 p-4 rounded-2xl bg-zinc-950 border border-amber-400/30">
-                {selectedMovie.poster_url && (
-                  <img
-                    src={selectedMovie.poster_url}
-                    alt={selectedMovie.title}
-                    className="w-16 h-24 rounded-xl object-cover border border-white/15 shrink-0"
+          {!isEditing && (
+            <div>
+              <form onSubmit={handleSearch} className="flex gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Buscar película en TMDB (ej. Blade Runner 2049, Parasite...)"
+                    className="w-full bg-zinc-950 border border-white/15 focus:border-amber-400/70 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
                   />
-                )}
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-extrabold text-base text-white truncate">
-                      {selectedMovie.title}{' '}
-                      <span className="text-zinc-400 font-normal">
-                        ({selectedMovie.release_year})
-                      </span>
-                    </h3>
-                    <span className="px-2.5 py-1 rounded-lg bg-amber-400/15 border border-amber-400/40 font-mono text-xs font-bold text-amber-300">
-                      {avgPreview} / 10
-                    </span>
-                  </div>
-                  <p className="font-mono text-[11px] text-cyan-300">
-                    Dir. {selectedMovie.director} · DoP: {selectedMovie.cinematographer}
-                  </p>
-                  {selectedMovie.genres?.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {selectedMovie.genres.map((g) => (
-                        <span
-                          key={g}
-                          className="px-2 py-0.5 rounded bg-white/5 border border-white/10 font-mono text-[9px] text-zinc-300"
-                        >
-                          {g}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
-              </div>
+                <button
+                  type="submit"
+                  disabled={searching}
+                  className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-xs font-mono uppercase tracking-wider transition cursor-pointer disabled:opacity-50"
+                >
+                  {searching ? 'BUSCANDO...' : 'BUSCAR'}
+                </button>
+              </form>
+
+              {results.length > 0 && (
+                <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {results.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleSelectResult(item.id)}
+                      className="flex items-center gap-3 p-2 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 hover:border-amber-400/50 text-left transition cursor-pointer"
+                    >
+                      {item.poster_path ? (
+                        <img
+                          src={`https://image.tmdb.org/t/p/w92${item.poster_path}`}
+                          alt={item.title}
+                          className="w-9 h-13 rounded-lg object-cover shrink-0"
+                        />
+                      ) : (
+                        <div className="w-9 h-13 rounded-lg bg-zinc-800 shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">
+                          {item.title}
+                        </p>
+                        <p className="font-mono text-[10px] text-zinc-400">
+                          {item.release_date?.slice(0, 4) || 'S/F'}
+                        </p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {loadingDetails && (
+                <p className="mt-3 font-mono text-xs text-amber-300 animate-pulse">
+                  Extrayendo créditos de dirección, fotografía, géneros y reparto...
+                </p>
+              )}
+            </div>
+          )}
+
+          {showForm && (
+            <form onSubmit={handleSaveLog} className="space-y-6">
+              {isEditing && editingLog?.movies ? (
+                <div className="flex items-center gap-4 p-4 rounded-2xl bg-zinc-950 border border-cyan-400/30">
+                  {editingLog.movies.poster_url && (
+                    <img
+                      src={editingLog.movies.poster_url}
+                      alt={editingLog.movies.title}
+                      className="w-16 h-24 rounded-xl object-cover border border-white/15 shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-extrabold text-base text-white truncate">
+                        {editingLog.movies.title}{' '}
+                        {editingLog.movies.release_year && (
+                          <span className="text-zinc-400 font-normal">
+                            ({editingLog.movies.release_year})
+                          </span>
+                        )}
+                      </h3>
+                      <span className="px-2.5 py-1 rounded-lg bg-cyan-400/15 border border-cyan-400/40 font-mono text-xs font-bold text-cyan-300">
+                        Prom. {avgPreview} / 10
+                      </span>
+                    </div>
+                    <p className="font-mono text-[11px] text-cyan-300">
+                      Dir. {editingLog.movies.director} · DoP:{' '}
+                      {editingLog.movies.cinematographer}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                selectedMovie && (
+                  <div className="flex items-center gap-4 p-4 rounded-2xl bg-zinc-950 border border-amber-400/30">
+                    {selectedMovie.poster_url && (
+                      <img
+                        src={selectedMovie.poster_url}
+                        alt={selectedMovie.title}
+                        className="w-16 h-24 rounded-xl object-cover border border-white/15 shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-extrabold text-base text-white truncate">
+                          {selectedMovie.title}{' '}
+                          <span className="text-zinc-400 font-normal">
+                            ({selectedMovie.release_year})
+                          </span>
+                        </h3>
+                        <span className="px-2.5 py-1 rounded-lg bg-amber-400/15 border border-amber-400/40 font-mono text-xs font-bold text-amber-300">
+                          {avgPreview} / 10
+                        </span>
+                      </div>
+                      <p className="font-mono text-[11px] text-cyan-300">
+                        Dir. {selectedMovie.director} · DoP: {selectedMovie.cinematographer}
+                      </p>
+                      {selectedMovie.genres?.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {selectedMovie.genres.map((g) => (
+                            <span
+                              key={g}
+                              className="px-2 py-0.5 rounded bg-white/5 border border-white/10 font-mono text-[9px] text-zinc-300"
+                            >
+                              {g}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
@@ -512,7 +626,13 @@ export default function LogMovieModal({
                 className="w-full py-3.5 rounded-2xl bg-linear-to-r from-amber-400 via-orange-500 to-rose-500 text-zinc-950 font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(245,158,11,0.4)] hover:brightness-110 transition cursor-pointer disabled:opacity-50"
               >
                 <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
-                {saving ? 'ARCHIVANDO EN SUPABASE...' : 'GUARDAR ANÁLISIS EN BÓVEDA'}
+                {saving
+                  ? isEditing
+                    ? 'ACTUALIZANDO EN SUPABASE...'
+                    : 'ARCHIVANDO EN SUPABASE...'
+                  : isEditing
+                  ? 'GUARDAR CAMBIOS DE CALIFICACIÓN'
+                  : 'GUARDAR ANÁLISIS EN BÓVEDA'}
               </button>
             </form>
           )}

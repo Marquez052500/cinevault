@@ -28,12 +28,14 @@ import {
   Camera,
   FileText,
   Users,
+  Pencil,
 } from 'lucide-react';
 
 export default function DashboardPage() {
   const [logs, setLogs] = useState<WatchLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingLog, setEditingLog] = useState<WatchLogEntry | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'telemetry' | 'vault'>('telemetry');
   const [timecode, setTimecode] = useState('01:00:00:00');
@@ -130,7 +132,19 @@ export default function DashboardPage() {
 
   const openRegisterModal = () => {
     cinemaAudio.playSprocketTick();
+    setEditingLog(null);
     setModalOpen(true);
+  };
+
+  const openEditModal = (log: WatchLogEntry) => {
+    cinemaAudio.playSprocketTick();
+    setEditingLog(log);
+    setModalOpen(true);
+  };
+
+  const closeModal = () => {
+    setModalOpen(false);
+    setEditingLog(null);
   };
 
   return (
@@ -283,6 +297,7 @@ export default function DashboardPage() {
             logs={logs}
             selectedId={selectedId}
             onSelectLog={setSelectedId}
+            onEditLog={openEditModal}
             onDeleteLog={handleDeleteLog}
             deletingId={deletingId}
           />
@@ -410,9 +425,19 @@ export default function DashboardPage() {
                           />
                         )}
                         <div className="min-w-0 flex-1 space-y-1">
-                          <span className="font-mono text-[10px] uppercase tracking-widest text-amber-400">
-                            ● FICHA DE INSPECCIÓN
-                          </span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[10px] uppercase tracking-widest text-amber-400">
+                              ● FICHA DE INSPECCIÓN
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(selectedLog)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/40 font-mono text-[10px] font-bold text-cyan-300 transition cursor-pointer"
+                            >
+                              <Pencil className="w-2.5 h-2.5" />
+                              <span>Calificar</span>
+                            </button>
+                          </div>
                           <h3 className="text-lg font-extrabold text-white leading-tight">
                             {selectedLog.movies?.title}
                           </h3>
@@ -491,7 +516,8 @@ export default function DashboardPage() {
 
       <LogMovieModal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        editingLog={editingLog}
+        onClose={closeModal}
         onSaved={fetchLogs}
       />
     </div>
