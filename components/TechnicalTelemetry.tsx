@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { WatchLogEntry, getTechnicalScore } from '@/types/vault';
 import {
@@ -8,7 +8,6 @@ import {
   Award,
   Camera,
   Clapperboard,
-  MonitorPlay,
   Activity,
   UserCheck,
   Tags,
@@ -16,6 +15,7 @@ import {
   CalendarRange,
   Layers,
   Repeat,
+  X,
 } from 'lucide-react';
 
 interface TechnicalTelemetryProps {
@@ -61,6 +61,8 @@ function TechnicalTelemetryComponent({
   logs,
   onOpenVault,
 }: TechnicalTelemetryProps) {
+  const [selectedDecade, setSelectedDecade] = useState<string | null>(null);
+
   const stats = useMemo(() => {
     if (logs.length === 0) return null;
 
@@ -91,6 +93,9 @@ function TechnicalTelemetryComponent({
     let rewatchCount = 0;
 
     const latestMonth = logs[0]?.watched_at?.slice(0, 7) || '';
+    const currentYear = String(new Date().getFullYear());
+    let thisYearCount = 0;
+    let thisMonthCount = 0;
 
     const directorMap = new Map<
       string,
@@ -111,10 +116,6 @@ function TechnicalTelemetryComponent({
         bestPoster: string | null;
       }
     >();
-    const comboMap = new Map<
-      string,
-      { director: string; dop: string; count: number; avgScore: number; sumScore: number; poster: string | null }
-    >();
     const genreMap = new Map<string, { count: number; totalScore: number }>();
     const actorMonthMap = new Map<
       string,
@@ -126,12 +127,6 @@ function TechnicalTelemetryComponent({
     >();
     const decadeMap = new Map<string, number>();
     const releaseYearMap = new Map<number, number>();
-    const formatMap = new Map<string, number>([
-      ['Cine', 0],
-      ['Smart TV', 0],
-      ['PC', 0],
-      ['Móvil', 0],
-    ]);
 
     logs.forEach((log) => {
       avgAxes.cinematography += log.cinematography;
@@ -144,9 +139,11 @@ function TechnicalTelemetryComponent({
       sumGlobal += score;
       if (log.rewatch) rewatchCount += 1;
 
-      formatMap.set(log.format, (formatMap.get(log.format) || 0) + 1);
+      const watchedDate = log.watched_at || '';
+      if (watchedDate.startsWith(currentYear)) thisYearCount += 1;
+      const ym = watchedDate.slice(0, 7);
+      if (latestMonth && ym === latestMonth) thisMonthCount += 1;
 
-      const ym = log.watched_at?.slice(0, 7);
       const year = log.movies?.release_year;
       if (year) {
         const decade = `${Math.floor(year / 10) * 10}s`;
@@ -234,28 +231,6 @@ function TechnicalTelemetryComponent({
           bestMovie: log.movies.title,
           bestPoster: poster || prev.bestPoster,
         });
-
-        if (dir && dir !== 'Desconocido') {
-          const key = `${dir}__${dop}`;
-          const prevC = comboMap.get(key) || {
-            director: dir,
-            dop,
-            count: 0,
-            avgScore: 0,
-            sumScore: 0,
-            poster,
-          };
-          const nextCount = prevC.count + 1;
-          const nextSum = prevC.sumScore + score;
-          comboMap.set(key, {
-            director: dir,
-            dop,
-            count: nextCount,
-            sumScore: nextSum,
-            avgScore: Number((nextSum / nextCount).toFixed(2)),
-            poster: prevC.poster || poster,
-          });
-        }
       }
     });
 
@@ -272,7 +247,6 @@ function TechnicalTelemetryComponent({
 
     const sortedAxes = [...axisMetrics].sort((a, b) => b.avg - a.avg);
     const strongestAxis = sortedAxes[0];
-    const toughestAxis = sortedAxes[sortedAxes.length - 1];
 
     const weightedScore = (avg: number, count: number) =>
       avg * (1 - 0.12 / Math.sqrt(count));
@@ -309,11 +283,6 @@ function TechnicalTelemetryComponent({
       .sort((a, b) => b.weighted - a.weighted || b.count - a.count)
       .slice(0, 3);
 
-    const topCombos = Array.from(comboMap.values())
-      .filter((c) => c.count >= 2)
-      .sort((a, b) => b.count - a.count || b.avgScore - a.avgScore)
-      .slice(0, 3);
-
     const topGenres = Array.from(genreMap.entries())
       .map(([name, val]) => ({
         name,
@@ -343,16 +312,18 @@ function TechnicalTelemetryComponent({
     const featuredPosters = logs
       .map((l) => l.movies?.poster_url)
       .filter((url): url is string => Boolean(url))
-      .slice(0, 6);
+      .slice(0, 5);
 
-    // Todas las décadas presentes en la bóveda, ordenadas cronológicamente
     const decadeData = Array.from(decadeMap.entries())
       .map(([decade, count]) => ({
         decade,
         count,
         pct: Math.round((count / n) * 100),
       }))
-      .sort((a, b) => a.decade.localeCompare(b.decade));
+      .sort(
+        (a, b) =>
+          Number(a.decade.replace('s', '')) - Number(b.decade.replace('s', ''))
+      );
 
     const maxDecadeCount = Math.max(...decadeData.map((d) => d.count), 1);
 
@@ -361,21 +332,16 @@ function TechnicalTelemetryComponent({
       .sort((a, b) => b.count - a.count || b.year - a.year)
       .slice(0, 4);
 
-    const formatData = Array.from(formatMap.entries()).map(([name, count]) => ({
-      name,
-      count,
-      pct: Math.round((count / n) * 100),
-    }));
-
     return {
       totalMovies: n,
       totalHours,
       avgRuntime,
       rewatchCount,
       rewatchPct,
+      thisYearCount,
+      thisMonthCount,
       globalAvg,
       strongestAxis,
-      toughestAxis,
       axisMetrics,
       favoriteDirector,
       favoriteGenre,
@@ -383,16 +349,28 @@ function TechnicalTelemetryComponent({
       latestMonth,
       topDirectors,
       topDops,
-      topCombos,
       topGenres,
       topActors,
       featuredPosters,
       decadeData,
       maxDecadeCount,
       topReleaseYears,
-      formatData,
     };
   }, [logs]);
+
+  const decadeMovies = useMemo(() => {
+    if (!selectedDecade) return [];
+    const startYear = Number(selectedDecade.replace('s', ''));
+    if (Number.isNaN(startYear)) return [];
+    const endYear = startYear + 9;
+
+    return logs
+      .filter((item) => {
+        const y = item.movies?.release_year;
+        return typeof y === 'number' && y >= startYear && y <= endYear;
+      })
+      .sort((a, b) => getTechnicalScore(b) - getTechnicalScore(a));
+  }, [logs, selectedDecade]);
 
   if (!stats) {
     return (
@@ -407,7 +385,7 @@ function TechnicalTelemetryComponent({
 
   return (
     <section className="space-y-6">
-      {/* FILA 1: 4 TARJETAS PRINCIPALES CON MAYOR TAMAÑO Y CONTRASTE */}
+      {/* FILA 1: 4 TARJETAS PRINCIPALES */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         <motion.div
           initial={{ opacity: 0, y: 12 }}
@@ -443,7 +421,7 @@ function TechnicalTelemetryComponent({
 
           {stats.featuredPosters.length > 0 && (
             <div className="mt-4 pt-3 border-t border-white/10 flex items-center gap-1.5">
-              {stats.featuredPosters.slice(0, 5).map((url, idx) => (
+              {stats.featuredPosters.map((url, idx) => (
                 <img
                   key={`${url}-${idx}`}
                   src={url}
@@ -574,9 +552,9 @@ function TechnicalTelemetryComponent({
         </motion.div>
       </div>
 
-      {/* FILA 2: ESTADÍSTICAS REALES DE LOS 666 ROLLOS + RANKINGS CON PÓSTER + GÉNEROS Y DÉCADAS */}
+      {/* FILA 2: RADIOGRAFÍA DE ARCHIVO + RANKINGS CON PÓSTER + GÉNEROS, DÉCADAS Y RITMO */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Columna Izquierda: Radiografía Real del Archivo (Sin comparador confuso) */}
+        {/* Columna Izquierda: Radiografía de los Rollos + Años de Estreno */}
         <div className="lg:col-span-4 rounded-2xl bg-[#07080d] border border-white/12 p-6 flex flex-col justify-between shadow-[0_14px_36px_rgba(0,0,0,0.55)] space-y-6">
           <div className="space-y-4">
             <div className="flex items-center justify-between">
@@ -586,16 +564,15 @@ function TechnicalTelemetryComponent({
               </h3>
             </div>
 
-            {/* 4 mini-indicadores reales del archivo */}
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3.5">
                 <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-cyan-400" /> Duración Prom.
                 </p>
-                <p className="text-xl font-black text-white mt-1 tabular-nums">
+                <p className="text-2xl font-black text-white mt-1 tabular-nums">
                   {stats.avgRuntime > 0 ? `${stats.avgRuntime} min` : '—'}
                 </p>
-                <p className="font-mono text-[10px] text-cyan-300 mt-0.5 tabular-nums">
+                <p className="font-mono text-[11px] text-cyan-300 mt-0.5 tabular-nums">
                   {stats.totalHours} horas en total
                 </p>
               </div>
@@ -604,28 +581,32 @@ function TechnicalTelemetryComponent({
                 <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
                   <Repeat className="w-3.5 h-3.5 text-amber-400" /> Rewatch
                 </p>
-                <p className="text-xl font-black text-white mt-1 tabular-nums">
+                <p className="text-2xl font-black text-white mt-1 tabular-nums">
                   {stats.rewatchPct}%
                 </p>
-                <p className="font-mono text-[10px] text-amber-300 mt-0.5 tabular-nums">
+                <p className="font-mono text-[11px] text-amber-300 mt-0.5 tabular-nums">
                   {stats.rewatchCount} revisionados
                 </p>
               </div>
             </div>
 
-            {/* Promedios reales en los 5 ejes de la bóveda */}
             <div className="space-y-3 pt-1">
               <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
                 <span>PROMEDIO POR EJE TÉCNICO</span>
                 <span className="text-zinc-300">
-                  Fuerte: <strong className="text-cyan-300">{stats.strongestAxis.label}</strong>
+                  Top:{' '}
+                  <strong className="text-cyan-300">
+                    {stats.strongestAxis.label}
+                  </strong>
                 </span>
               </div>
 
               {stats.axisMetrics.map((axis) => (
                 <div key={axis.key} className="space-y-1.5">
                   <div className="flex items-center justify-between font-mono text-xs tabular-nums">
-                    <span className="text-zinc-200 font-semibold">{axis.label}</span>
+                    <span className="text-zinc-200 font-semibold">
+                      {axis.label}
+                    </span>
                     <span className={`font-extrabold ${axis.textClass}`}>
                       {axis.avg.toFixed(2)} / 10
                     </span>
@@ -633,7 +614,9 @@ function TechnicalTelemetryComponent({
                   <div className="h-2 w-full rounded-full bg-zinc-900 overflow-hidden">
                     <div
                       className={`h-full rounded-full ${axis.barClass}`}
-                      style={{ width: `${Math.min(100, (axis.avg / 10) * 100)}%` }}
+                      style={{
+                        width: `${Math.min(100, (axis.avg / 10) * 100)}%`,
+                      }}
                     />
                   </div>
                 </div>
@@ -641,10 +624,10 @@ function TechnicalTelemetryComponent({
             </div>
           </div>
 
-          {/* Años de estreno más repetidos en tu archivo */}
           <div className="pt-4 border-t border-white/10">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-400 font-bold mb-2.5 flex items-center gap-1.5">
-              <CalendarRange className="w-3.5 h-3.5 text-amber-400" /> Años de Estreno Más Frecuentes
+            <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-300 font-bold mb-2.5 flex items-center gap-1.5">
+              <CalendarRange className="w-3.5 h-3.5 text-amber-400" /> Años de
+              Estreno Más Frecuentes
             </p>
             <div className="grid grid-cols-4 gap-2">
               {stats.topReleaseYears.map((ry) => (
@@ -664,7 +647,7 @@ function TechnicalTelemetryComponent({
           </div>
         </div>
 
-        {/* Columna Central: Ranking Directores + DoP + Duplas Recurrentes */}
+        {/* Columna Central: Ranking Directores + DoP con Pósteres */}
         <div className="lg:col-span-4 rounded-2xl bg-[#07080d] border border-white/12 p-6 space-y-5 shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
           <div>
             <div className="flex items-center justify-between mb-3">
@@ -707,7 +690,8 @@ function TechnicalTelemetryComponent({
                         {dir.name}
                       </p>
                       <p className="font-mono text-[11px] text-zinc-400 truncate mt-0.5 tabular-nums">
-                        {dir.count} {dir.count === 1 ? 'obra' : 'obras'} · {dir.bestMovie}
+                        {dir.count} {dir.count === 1 ? 'obra' : 'obras'} ·{' '}
+                        {dir.bestMovie}
                       </p>
                     </div>
                   </div>
@@ -753,7 +737,8 @@ function TechnicalTelemetryComponent({
                         {dop.name}
                       </p>
                       <p className="font-mono text-[10px] text-zinc-400 truncate mt-0.5 tabular-nums">
-                        {dop.count} {dop.count === 1 ? 'obra' : 'obras'} · {dop.bestMovie}
+                        {dop.count} {dop.count === 1 ? 'obra' : 'obras'} ·{' '}
+                        {dop.bestMovie}
                       </p>
                     </div>
                   </div>
@@ -766,7 +751,7 @@ function TechnicalTelemetryComponent({
           </div>
         </div>
 
-        {/* Columna Derecha: Géneros + Elenco + Décadas Completas y Pantallas */}
+        {/* Columna Derecha: Géneros + Elenco + Décadas Interactivas + Ritmo */}
         <div className="lg:col-span-4 rounded-2xl bg-[#07080d] border border-white/12 p-6 space-y-5 shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
           <div>
             <div className="flex items-center justify-between mb-3">
@@ -840,31 +825,33 @@ function TechnicalTelemetryComponent({
             </div>
           </div>
 
-          {/* Todas las décadas reales + Pantallas */}
+          {/* Décadas interactivas + Ritmo de visionado */}
           <div className="pt-4 border-t border-white/10 space-y-4">
             <div>
               <div className="flex items-center justify-between mb-2.5">
                 <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-300 font-bold">
                   Décadas en tu Bóveda ({stats.decadeData.length})
                 </p>
-                <span className="font-mono text-[10px] text-zinc-400 tabular-nums">
-                  {stats.totalMovies} rollos
+                <span className="font-mono text-[10px] text-amber-300">
+                  Clic para ver pel.
                 </span>
               </div>
 
-              <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-4 gap-2 items-end">
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 items-end">
                 {stats.decadeData.map((d, idx) => {
                   const barHeight = Math.max(
                     18,
                     Math.round((d.count / stats.maxDecadeCount) * 100)
                   );
                   return (
-                    <div
+                    <button
                       key={d.decade}
-                      title={`${d.decade}: ${d.count} películas (${d.pct}%)`}
-                      className="rounded-lg bg-white/[0.025] border border-white/8 p-2 flex flex-col items-center justify-between h-20"
+                      type="button"
+                      onClick={() => setSelectedDecade(d.decade)}
+                      title={`Ver las ${d.count} películas de ${d.decade}`}
+                      className="rounded-lg bg-white/[0.025] hover:bg-amber-400/12 border border-white/8 hover:border-amber-400/50 p-2 flex flex-col items-center justify-between h-20 transition cursor-pointer"
                     >
-                      <span className="font-mono text-[10px] font-extrabold text-white tabular-nums">
+                      <span className="font-mono text-[11px] font-extrabold text-white tabular-nums">
                         {d.count}
                       </span>
                       <div className="w-full h-7 flex items-end justify-center px-1">
@@ -875,31 +862,105 @@ function TechnicalTelemetryComponent({
                           style={{ height: `${barHeight}%` }}
                         />
                       </div>
-                      <span className="font-mono text-[10px] font-semibold text-zinc-300 tabular-nums">
+                      <span className="font-mono text-[10px] font-bold text-zinc-200 tabular-nums">
                         {d.decade}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
             </div>
 
             <div className="pt-3 border-t border-white/10">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-300 mb-2 flex items-center gap-1.5 font-bold">
-                <MonitorPlay className="w-3.5 h-3.5 text-amber-400" /> Pantallas
+              <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-300 mb-2 font-bold">
+                Ritmo de Registro
               </p>
-              <div className="grid grid-cols-2 gap-x-6 gap-y-1.5 font-mono text-xs tabular-nums">
-                {stats.formatData.map((f) => (
-                  <div key={f.name} className="flex justify-between text-zinc-300">
-                    <span>{f.name}</span>
-                    <span className="text-amber-300 font-extrabold">{f.pct}%</span>
-                  </div>
-                ))}
+              <div className="grid grid-cols-2 gap-3 font-mono text-xs tabular-nums">
+                <div className="rounded-xl bg-white/[0.03] border border-white/8 px-3 py-2 flex items-center justify-between">
+                  <span className="text-zinc-400">Este mes</span>
+                  <span className="text-cyan-300 font-extrabold">
+                    {stats.thisMonthCount}
+                  </span>
+                </div>
+                <div className="rounded-xl bg-white/[0.03] border border-white/8 px-3 py-2 flex items-center justify-between">
+                  <span className="text-zinc-400">Este año</span>
+                  <span className="text-amber-300 font-extrabold">
+                    {stats.thisYearCount}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
+
+      {/* MODAL DE PELÍCULAS POR DÉCADA */}
+      {selectedDecade && (
+        <div
+          onClick={() => setSelectedDecade(null)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-3xl max-h-[82vh] rounded-2xl bg-[#07080e] border border-white/15 shadow-2xl flex flex-col overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-widest text-amber-400 font-bold">
+                  ARCHIVO POR DÉCADA
+                </p>
+                <h3 className="text-lg font-black text-white tracking-tight tabular-nums">
+                  {selectedDecade} · {decadeMovies.length}{' '}
+                  {decadeMovies.length === 1 ? 'película' : 'películas'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedDecade(null)}
+                className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-300 hover:text-white transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {decadeMovies.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center gap-3 rounded-xl bg-white/[0.025] border border-white/10 p-2.5"
+                >
+                  {item.movies?.poster_url ? (
+                    <img
+                      src={item.movies.poster_url}
+                      alt={item.movies.title}
+                      loading="lazy"
+                      decoding="async"
+                      className="w-11 h-16 rounded-md object-cover border border-white/15 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-11 h-16 rounded-md bg-zinc-900 flex items-center justify-center font-mono text-[9px] text-zinc-500 shrink-0">
+                      SIN IMG
+                    </div>
+                  )}
+
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-extrabold text-white truncate">
+                      {item.movies?.title}
+                    </p>
+                    <p className="font-mono text-[10px] text-cyan-300 truncate mt-0.5 tabular-nums">
+                      {item.movies?.release_year} · {item.movies?.director}
+                    </p>
+                  </div>
+
+                  <span className="font-mono text-xs font-black text-amber-300 bg-amber-400/12 border border-amber-400/30 px-2 py-1 rounded-lg shrink-0 tabular-nums">
+                    {getTechnicalScore(item)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
