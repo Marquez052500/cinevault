@@ -6,6 +6,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { createClient } from '@/lib/supabase/client';
 import { cinemaAudio } from '@/lib/cinemaAudio';
 import ImportJsonButton from '@/components/ImportJsonButton';
+import EditingSuiteLab from '@/components/EditingSuiteLab';
+import FilmstripReel from '@/components/FilmstripReel';
 import {
   WatchLogEntry,
   getTechnicalScore,
@@ -290,6 +292,18 @@ export default function DashboardPage() {
               logs={logs}
               selectedLog={selectedLog}
               onOpenVault={() => switchTab('vault')}
+            />
+
+            <FilmstripReel
+              logs={logs}
+              selectedId={selectedId}
+              onSelectLog={setSelectedId}
+            />
+
+            <EditingSuiteLab
+              logs={logs}
+              selectedLog={selectedLog}
+              onSelectLog={setSelectedId}
             />
 
             {logs.length > 0 && (
