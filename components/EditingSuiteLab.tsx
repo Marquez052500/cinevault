@@ -36,6 +36,7 @@ export default function EditingSuiteLab({
   const [compareAId, setCompareAId] = useState<string>('');
   const [compareBId, setCompareBId] = useState<string>('');
   const [activeDuoModal, setActiveDuoModal] = useState<DuoPair | null>(null);
+  const [actorAvatars, setActorAvatars] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (logs.length === 0) return;
@@ -192,6 +193,52 @@ export default function EditingSuiteLab({
       .sort((a, b) => b.logs.length - a.logs.length || b.avgScore - a.avgScore)
       .slice(0, 10);
   }, [logs]);
+
+  // 5. Fetch de fotos reales en TMDB solo para los intérpretes del topCast
+  useEffect(() => {
+    const apiKey = process.env.NEXT_PUBLIC_TMDB_API_KEY;
+    if (!apiKey || topCast.length === 0) return;
+
+    let cancelled = false;
+
+    const loadAvatars = async () => {
+      const missingActors = topCast.filter(
+        (actor) => !(actor.name in actorAvatars)
+      );
+      if (missingActors.length === 0) return;
+
+      const updates: Record<string, string> = {};
+
+      await Promise.all(
+        missingActors.map(async (actor) => {
+          try {
+            const url = `https://api.themoviedb.org/3/search/person?api_key=${apiKey}&query=${encodeURIComponent(
+              actor.name
+            )}&language=en-US`;
+            const res = await fetch(url);
+            if (!res.ok) return;
+            const data = await res.json();
+            const profilePath = data?.results?.[0]?.profile_path;
+            if (profilePath) {
+              updates[actor.name] = `https://image.tmdb.org/t/p/w185${profilePath}`;
+            }
+          } catch {
+            // Mantiene el avatar con iniciales si falla la consulta
+          }
+        })
+      );
+
+      if (!cancelled && Object.keys(updates).length > 0) {
+        setActorAvatars((prev) => ({ ...prev, ...updates }));
+      }
+    };
+
+    loadAvatars();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [topCast, actorAvatars]);
 
   if (logs.length === 0) return null;
 
@@ -618,6 +665,7 @@ export default function EditingSuiteLab({
                 .map((part) => part[0])
                 .join('')
                 .toUpperCase();
+              const avatarUrl = actorAvatars[actor.name];
 
               return (
                 <button
@@ -635,9 +683,17 @@ export default function EditingSuiteLab({
                   }}
                   className="group flex items-center gap-3 p-3 rounded-xl bg-zinc-950 hover:bg-zinc-900 border border-white/10 hover:border-rose-400/40 text-left transition cursor-pointer"
                 >
-                  <div className="w-10 h-10 rounded-full bg-linear-to-br from-rose-500/25 via-amber-500/20 to-cyan-500/25 border border-white/15 flex items-center justify-center font-mono text-xs font-extrabold text-white shrink-0">
-                    {initials}
-                  </div>
+                  {avatarUrl ? (
+                    <img
+                      src={avatarUrl}
+                      alt={actor.name}
+                      className="w-10 h-10 rounded-full object-cover object-top border border-white/15 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full bg-linear-to-br from-rose-500/25 via-amber-500/20 to-cyan-500/25 border border-white/15 flex items-center justify-center font-mono text-xs font-extrabold text-white shrink-0">
+                      {initials}
+                    </div>
+                  )}
 
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-bold text-white truncate group-hover:text-rose-300 transition-colors">
