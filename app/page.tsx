@@ -126,8 +126,13 @@ export default function DashboardPage() {
     [logs]
   );
 
+  const openRegisterModal = () => {
+    cinemaAudio.playSprocketTick();
+    setModalOpen(true);
+  };
+
   return (
-    <div className="relative min-h-screen bg-[#030306] text-zinc-100 selection:bg-amber-400 selection:text-zinc-950 overflow-x-hidden">
+    <div className="relative min-h-screen bg-[#030306] text-zinc-100 selection:bg-amber-400 selection:text-zinc-950 overflow-x-hidden pb-24 md:pb-0">
       {/* Atmósfera ambiental proyectada desde el póster activo */}
       <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
         <AnimatePresence mode="sync">
@@ -157,11 +162,11 @@ export default function DashboardPage() {
 
       {/* Barra Superior de Cabina con Pestañas */}
       <header className="sticky top-0 z-30 bg-[#05060a]/85 backdrop-blur-2xl border-b border-white/10">
-        <div className="max-w-[1560px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-6">
+        <div className="max-w-[1560px] mx-auto px-3 sm:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-3 sm:gap-6 min-w-0">
             <div
               onClick={() => switchTab('telemetry')}
-              className="flex items-center gap-3 cursor-pointer"
+              className="flex items-center gap-2.5 cursor-pointer shrink-0"
             >
               <motion.div
                 whileHover={{ rotate: 180 }}
@@ -171,42 +176,44 @@ export default function DashboardPage() {
                 <Clapperboard className="w-5 h-5 stroke-[2.3]" />
               </motion.div>
               <div>
-                <span className="font-black text-lg tracking-tight text-white block leading-none">
+                <span className="font-black text-base sm:text-lg tracking-tight text-white block leading-none">
                   CineVault
                 </span>
-                <span className="font-mono text-[9px] text-cyan-300 tracking-widest">
+                <span className="hidden sm:block font-mono text-[9px] text-cyan-300 tracking-widest">
                   EDITING SUITE
                 </span>
               </div>
             </div>
 
-            <nav className="flex items-center gap-1.5 bg-black/80 border border-white/10 p-1 rounded-xl font-mono text-xs">
+            <nav className="flex items-center gap-1 bg-black/80 border border-white/10 p-1 rounded-xl font-mono text-xs shrink-0">
               <button
                 type="button"
                 onClick={() => switchTab('telemetry')}
-                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg transition cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg transition cursor-pointer ${
                   activeTab === 'telemetry'
                     ? 'bg-amber-400 text-zinc-950 font-bold shadow'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                <Activity className="w-3.5 h-3.5" />
-                <span>Sala de Telemetría</span>
+                <Activity className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Sala de Telemetría</span>
+                <span className="sm:hidden text-[11px]">Radar</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => switchTab('vault')}
-                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg transition cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-lg transition cursor-pointer ${
                   activeTab === 'vault'
                     ? 'bg-cyan-400 text-zinc-950 font-bold shadow'
                     : 'text-zinc-400 hover:text-white'
                 }`}
               >
-                <Library className="w-3.5 h-3.5" />
-                <span>Bóveda Activa</span>
+                <Library className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Bóveda Activa</span>
+                <span className="sm:hidden text-[11px]">Bóveda</span>
                 <span
-                  className={`px-1.5 py-0.2 rounded text-[10px] ${
+                  className={`px-1.5 py-0.2 rounded text-[10px] tabular-nums ${
                     activeTab === 'vault'
                       ? 'bg-zinc-950/20 text-zinc-950'
                       : 'bg-white/10 text-zinc-300'
@@ -218,7 +225,7 @@ export default function DashboardPage() {
             </nav>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/70 border border-white/10 font-mono text-[11px]">
               <span className="text-zinc-500">TC</span>
               <span className="text-amber-300 font-bold tabular-nums">
@@ -226,30 +233,30 @@ export default function DashboardPage() {
               </span>
             </div>
 
-            <ImportJsonButton
-              existingTmdbIds={existingTmdbIds}
-              onImported={fetchLogs}
-            />
+            <div className="hidden sm:block">
+              <ImportJsonButton
+                existingTmdbIds={existingTmdbIds}
+                onImported={fetchLogs}
+              />
+            </div>
 
             <motion.button
               type="button"
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.97 }}
-              onClick={() => {
-                cinemaAudio.playSprocketTick();
-                setModalOpen(true);
-              }}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-linear-to-r from-amber-400 via-orange-500 to-rose-500 text-zinc-950 font-extrabold text-xs tracking-wide shadow-[0_0_24px_rgba(245,158,11,0.4)] hover:brightness-110 transition cursor-pointer"
+              onClick={openRegisterModal}
+              className="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-linear-to-r from-amber-400 via-orange-500 to-rose-500 text-zinc-950 font-extrabold text-xs tracking-wide shadow-[0_0_24px_rgba(245,158,11,0.4)] hover:brightness-110 transition cursor-pointer"
             >
-              <Plus className="w-4 h-4 stroke-[2.6]" />
-              <span>Registrar Película</span>
+              <Plus className="w-4 h-4 stroke-[2.6] shrink-0" />
+              <span className="sm:hidden">Nueva</span>
+              <span className="hidden sm:inline">Registrar Película</span>
             </motion.button>
 
             <button
               type="button"
               onClick={handleSignOut}
               title="Cerrar sesión"
-              className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-rose-500/15 border border-white/10 hover:border-rose-500/40 text-zinc-300 hover:text-rose-300 font-mono text-xs transition cursor-pointer"
+              className="flex items-center gap-2 px-2.5 sm:px-3.5 py-2 rounded-xl bg-white/5 hover:bg-rose-500/15 border border-white/10 hover:border-rose-500/40 text-zinc-300 hover:text-rose-300 font-mono text-xs transition cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
               <span className="hidden md:inline">Salir</span>
@@ -455,6 +462,18 @@ export default function DashboardPage() {
           </div>
         )}
       </main>
+
+      {/* Botón flotante rápido para móvil */}
+      <motion.button
+        type="button"
+        whileTap={{ scale: 0.94 }}
+        onClick={openRegisterModal}
+        aria-label="Registrar película"
+        className="md:hidden fixed bottom-5 right-5 z-40 flex items-center gap-1.5 px-4 py-3.5 rounded-full bg-linear-to-r from-amber-400 via-orange-500 to-rose-500 text-zinc-950 font-black text-xs uppercase tracking-wider shadow-[0_10px_28px_rgba(245,158,11,0.45)] border border-white/25 cursor-pointer"
+      >
+        <Plus className="w-4 h-4 stroke-[2.8]" />
+        <span>Registrar</span>
+      </motion.button>
 
       <LogMovieModal
         open={modalOpen}
