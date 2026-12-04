@@ -6,7 +6,7 @@ import { cinemaAudio } from '@/lib/cinemaAudio';
 import {
   WatchLogEntry,
   WatchFormat,
-  getTechnicalScore,
+  getDisplayScore,
 } from '@/types/vault';
 import {
   Search,
@@ -163,7 +163,7 @@ export default function VaultCatalog({
         );
       })
       .sort((a, b) => {
-        if (sortBy === 'score') return getTechnicalScore(b) - getTechnicalScore(a);
+        if (sortBy === 'score') return getDisplayScore(b) - getDisplayScore(a);
         if (sortBy === 'year') {
           return (b.movies?.release_year || 0) - (a.movies?.release_year || 0);
         }
@@ -245,7 +245,7 @@ export default function VaultCatalog({
               <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-500 ml-1.5" />
               {[
                 { id: 'date', label: 'Recientes' },
-                { id: 'score', label: 'Nota Técnica' },
+                { id: 'score', label: 'Nota TMDB' },
                 { id: 'year', label: 'Año' },
               ].map((opt) => (
                 <button
@@ -364,7 +364,7 @@ export default function VaultCatalog({
           <>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
               {visibleLogs.map((item) => {
-                const score = getTechnicalScore(item);
+                const score = getDisplayScore(item);
                 const isSelected = inspectorOpen && selectedLog?.id === item.id;
                 return (
                   <div
@@ -397,7 +397,10 @@ export default function VaultCatalog({
 
                       <div className="absolute inset-0 bg-linear-to-t from-black via-black/30 to-transparent" />
 
-                      <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-lg bg-black/85 border border-amber-400/50 font-mono text-xs font-extrabold text-amber-300">
+                      <span
+                        title="Puntuación TMDB"
+                        className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-lg bg-black/85 border border-amber-400/50 font-mono text-xs font-extrabold text-amber-300"
+                      >
                         {score}
                       </span>
 
@@ -518,7 +521,7 @@ export default function VaultCatalog({
                   </p>
                   <div className="pt-1">
                     <span className="px-2.5 py-1 rounded-lg bg-amber-400/15 border border-amber-400/40 font-mono text-xs font-extrabold text-amber-300">
-                      Nota Global: {getTechnicalScore(selectedLog)} / 10
+                      Nota TMDB: {getDisplayScore(selectedLog)} / 10
                     </span>
                   </div>
                 </div>
