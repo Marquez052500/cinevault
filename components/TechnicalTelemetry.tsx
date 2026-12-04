@@ -482,228 +482,303 @@ function TechnicalTelemetryComponent({
 
   return (
     <section className="space-y-6">
-      {/* FILA 1: 4 TARJETAS PRINCIPALES */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28 }}
-          whileHover={{ y: -3 }}
-          onClick={onOpenVault}
-          className="group relative overflow-hidden rounded-2xl bg-linear-to-br from-[#0d1524] via-[#080a11] to-[#06070b] border border-cyan-400/35 hover:border-cyan-400/80 p-5 shadow-[0_14px_34px_rgba(0,0,0,0.5)] transition-all cursor-pointer"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-cyan-300 font-bold">
-                  Bóveda Activa
+      {/* FILA 1: 4 TARJETAS PRINCIPALES — DISEÑO CABINA EXTREMA */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
+        {/* 1. BÓVEDA ACTIVA (CYAN ELÉCTRICO) */}
+        <div className="group relative">
+          <div className="pointer-events-none absolute -inset-1 rounded-[26px] bg-linear-to-r from-cyan-400/35 via-sky-500/20 to-indigo-500/35 opacity-60 blur-lg group-hover:opacity-100 transition duration-500" />
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.28 }}
+            whileHover={{ y: -4, scale: 1.01 }}
+            onClick={onOpenVault}
+            className="relative h-full overflow-hidden rounded-3xl bg-[radial-gradient(circle_at_top_right,rgba(34,211,238,0.18),transparent_55%),linear-gradient(155deg,#091221_0%,#06080f_55%,#040509_100%)] border border-cyan-400/45 group-hover:border-cyan-300 p-5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <span className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t-2 border-l-2 border-cyan-300/60 group-hover:border-cyan-200 transition-colors" />
+            <span className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t-2 border-r-2 border-cyan-300/60 group-hover:border-cyan-200 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b-2 border-l-2 border-cyan-300/60 group-hover:border-cyan-200 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b-2 border-r-2 border-cyan-300/60 group-hover:border-cyan-200 transition-colors" />
+
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-cyan-300 font-black">
+                    <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee]" />
+                    Bóveda Activa
+                  </span>
+                  <span className="font-mono text-[10px] font-bold text-cyan-200 bg-cyan-400/15 border border-cyan-300/35 px-2 py-0.5 rounded-full group-hover:bg-cyan-300 group-hover:text-zinc-950 transition-colors">
+                    VER TODAS ▸
+                  </span>
+                </div>
+
+                <p className="text-4xl font-black text-white mt-2 tracking-tight tabular-nums leading-none drop-shadow-[0_0_18px_rgba(34,211,238,0.28)]">
+                  {stats.totalMovies}
                 </p>
-                <span className="font-mono text-[11px] text-cyan-300 group-hover:translate-x-0.5 transition-transform">
-                  VER TODAS ▸
+
+                <p className="font-mono text-xs text-zinc-300 mt-2.5 tabular-nums">
+                  <span className="text-cyan-300 font-black">{stats.totalHours}h</span>{' '}
+                  totales · Prom. TMDB{' '}
+                  <span className="text-white font-extrabold">{stats.globalAvg}/10</span>
+                </p>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-cyan-400/15 border border-cyan-300/40 text-cyan-200 shadow-[0_0_20px_rgba(34,211,238,0.22)] shrink-0">
+                <Film className="w-5 h-5" />
+              </div>
+            </div>
+
+            {stats.featuredPosters.length > 0 && (
+              <div className="mt-4 pt-3 border-t border-cyan-400/15 flex items-center gap-1.5">
+                {stats.featuredPosters.map((url, idx) => (
+                  <img
+                    key={`${url}-${idx}`}
+                    src={url}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className="w-8 h-11 rounded-md object-cover border border-cyan-300/25 group-hover:border-cyan-300/70 transition-all shrink-0 shadow-sm"
+                  />
+                ))}
+                <span className="ml-auto font-mono text-[10px] uppercase tracking-wider text-cyan-300/80 font-bold">
+                  ● Live Vault
                 </span>
               </div>
-              <p className="text-4xl font-black text-white mt-1.5 tracking-tight tabular-nums leading-none">
-                {stats.totalMovies}
-              </p>
-              <p className="font-mono text-xs text-zinc-300 mt-2 tabular-nums">
-                <span className="text-cyan-300 font-extrabold">{stats.totalHours}h</span>{' '}
-                totales · Prom. TMDB{' '}
-                <span className="text-white font-bold">{stats.globalAvg}/10</span>
-              </p>
-            </div>
-            <div className="p-3 rounded-xl bg-cyan-400/12 border border-cyan-400/30 text-cyan-300 shrink-0">
-              <Film className="w-5 h-5" />
-            </div>
-          </div>
-
-          {stats.featuredPosters.length > 0 && (
-            <div className="mt-4 pt-3 border-t border-white/10 flex items-center gap-1.5">
-              {stats.featuredPosters.map((url, idx) => (
-                <img
-                  key={`${url}-${idx}`}
-                  src={url}
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                  className="w-8 h-11 rounded-md object-cover border border-white/15 shrink-0"
-                />
-              ))}
-              <span className="ml-auto font-mono text-[10px] text-zinc-400">
-                Archivo vivo
-              </span>
-            </div>
-          )}
-        </motion.div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.32, delay: 0.04 }}
-          whileHover={{ y: -3 }}
-          onClick={() => {
-            if (!stats.mostWatchedDirector) return;
-            setArchiveModal({
-              eyebrow: 'PELÍCULAS DEL DIRECTOR MÁS VISTO',
-              title: stats.mostWatchedDirector.name,
-              items: stats.mostWatchedDirector.logs,
-            });
-          }}
-          className="group relative overflow-hidden rounded-2xl bg-linear-to-br from-[#191309] via-[#09090d] to-[#06070b] border border-amber-400/35 hover:border-amber-400/75 p-5 shadow-[0_14px_34px_rgba(0,0,0,0.5)] transition-all cursor-pointer"
-        >
-          <div className="flex items-start gap-3.5">
-            {stats.mostWatchedDirector?.bestPoster ? (
-              <img
-                src={stats.mostWatchedDirector.bestPoster}
-                alt={stats.mostWatchedDirector.bestMovie}
-                loading="lazy"
-                decoding="async"
-                className="w-16 h-24 rounded-lg object-cover border border-amber-400/40 shrink-0 shadow-md"
-              />
-            ) : (
-              <div className="p-3 rounded-xl bg-amber-400/12 border border-amber-400/30 text-amber-300 shrink-0">
-                <Clapperboard className="w-5 h-5" />
-              </div>
             )}
+          </motion.div>
+        </div>
 
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-amber-300 font-bold">
-                  Director Más Visto
-                </p>
-                {stats.mostWatchedDirector && (
-                  <span className="font-mono text-[10px] text-amber-300 group-hover:translate-x-0.5 transition-transform shrink-0">
-                    VER ({stats.mostWatchedDirector.count}) ▸
+        {/* 2. DIRECTOR MÁS VISTO (ORO / ÁMBAR CINEMA) */}
+        <div className="group relative">
+          <div className="pointer-events-none absolute -inset-1 rounded-[26px] bg-linear-to-r from-amber-400/40 via-orange-500/25 to-yellow-300/35 opacity-60 blur-lg group-hover:opacity-100 transition duration-500" />
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.32, delay: 0.04 }}
+            whileHover={{ y: -4, scale: 1.01 }}
+            onClick={() => {
+              if (!stats.mostWatchedDirector) return;
+              setArchiveModal({
+                eyebrow: 'PELÍCULAS DEL DIRECTOR MÁS VISTO',
+                title: stats.mostWatchedDirector.name,
+                items: stats.mostWatchedDirector.logs,
+              });
+            }}
+            className="relative h-full overflow-hidden rounded-3xl bg-[radial-gradient(circle_at_top_right,rgba(251,191,36,0.2),transparent_55%),linear-gradient(155deg,#1b1206_0%,#09080c_55%,#040509_100%)] border border-amber-400/45 group-hover:border-amber-300 p-5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <span className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t-2 border-l-2 border-amber-300/60 group-hover:border-amber-200 transition-colors" />
+            <span className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t-2 border-r-2 border-amber-300/60 group-hover:border-amber-200 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b-2 border-l-2 border-amber-300/60 group-hover:border-amber-200 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b-2 border-r-2 border-amber-300/60 group-hover:border-amber-200 transition-colors" />
+
+            <div className="flex items-start gap-3.5">
+              {stats.mostWatchedDirector?.bestPoster ? (
+                <div className="relative shrink-0">
+                  <img
+                    src={stats.mostWatchedDirector.bestPoster}
+                    alt={stats.mostWatchedDirector.bestMovie}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-16 h-24 rounded-xl object-cover border border-amber-300/50 group-hover:scale-105 transition-transform duration-300 shadow-[0_0_24px_rgba(251,191,36,0.25)]"
+                  />
+                  <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded-md bg-amber-400 text-zinc-950 font-mono text-[9px] font-black shadow">
+                    {stats.mostWatchedDirector.count}x
                   </span>
-                )}
-              </div>
-              <p
-                title={stats.mostWatchedDirector?.name || ''}
-                className="text-lg font-black text-white mt-1 tracking-tight leading-snug line-clamp-2"
-              >
-                {stats.mostWatchedDirector?.name || 'Pendiente'}
-              </p>
-              <p className="font-mono text-xs text-amber-300 font-extrabold mt-1 tabular-nums">
-                {stats.mostWatchedDirector
-                  ? `${stats.mostWatchedDirector.count} obras · ★ ${stats.mostWatchedDirector.avg}`
-                  : 'Registra más obras'}
-              </p>
-              <p className="font-mono text-[11px] text-zinc-400 truncate mt-0.5">
-                {stats.mostWatchedDirector?.bestMovie || ''}
-              </p>
-            </div>
-          </div>
-        </motion.div>
-
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.36, delay: 0.08 }}
-          whileHover={{ y: -3 }}
-          onClick={() => {
-            if (!stats.featuredCastPerson) return;
-            setArchiveModal({
-              eyebrow: castModalEyebrow,
-              title: stats.featuredCastPerson.name,
-              items: stats.featuredCastPerson.logs,
-            });
-          }}
-          className="group relative overflow-hidden rounded-2xl bg-linear-to-br from-[#1a0b14] via-[#09090d] to-[#06070b] border border-rose-400/35 hover:border-rose-400/75 p-5 shadow-[0_14px_34px_rgba(0,0,0,0.5)] transition-all cursor-pointer"
-        >
-          <div className="flex items-start gap-3.5">
-            {stats.featuredCastPerson?.posters?.[0] ? (
-              <img
-                src={stats.featuredCastPerson.posters[0]!}
-                alt={stats.featuredCastPerson.name}
-                loading="lazy"
-                decoding="async"
-                className="w-16 h-24 rounded-lg object-cover border border-rose-400/40 shrink-0 shadow-md"
-              />
-            ) : (
-              <div className="p-3 rounded-xl bg-rose-400/12 border border-rose-400/30 text-rose-300 shrink-0">
-                <UserCheck className="w-5 h-5" />
-              </div>
-            )}
-
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-1.5">
-                <p className="font-mono text-[10px] uppercase tracking-[0.12em] text-rose-300 font-bold truncate">
-                  {castTitleLabel}
-                </p>
-                <div
-                  className="flex items-center gap-0.5 shrink-0"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {[
-                    { id: 'ALL', label: 'Todo' },
-                    { id: 'FEMALE', label: 'Actriz' },
-                    { id: 'MALE', label: 'Actor' },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setCastFilter(tab.id as CastFilter)}
-                      className={`px-1.5 py-0.5 rounded font-mono text-[9px] font-bold transition cursor-pointer ${
-                        castFilter === tab.id
-                          ? 'bg-rose-400 text-zinc-950'
-                          : 'bg-white/5 text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
                 </div>
+              ) : (
+                <div className="p-3 rounded-2xl bg-amber-400/15 border border-amber-300/40 text-amber-300 shrink-0">
+                  <Clapperboard className="w-5 h-5" />
+                </div>
+              )}
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-amber-300 font-black truncate">
+                    Director Top
+                  </span>
+                  {stats.mostWatchedDirector && (
+                    <span className="font-mono text-[10px] font-bold text-amber-200 bg-amber-400/15 border border-amber-300/35 px-2 py-0.5 rounded-full group-hover:bg-amber-300 group-hover:text-zinc-950 transition-colors shrink-0">
+                      VER ({stats.mostWatchedDirector.count}) ▸
+                    </span>
+                  )}
+                </div>
+
+                <p
+                  title={stats.mostWatchedDirector?.name || ''}
+                  className="text-lg font-black text-white mt-1 tracking-tight leading-snug line-clamp-2 drop-shadow-[0_0_14px_rgba(251,191,36,0.2)]"
+                >
+                  {stats.mostWatchedDirector?.name || 'Pendiente'}
+                </p>
+
+                <p className="font-mono text-xs text-amber-300 font-extrabold mt-1 tabular-nums">
+                  {stats.mostWatchedDirector
+                    ? `${stats.mostWatchedDirector.count} obras · ★ ${stats.mostWatchedDirector.avg}`
+                    : 'Registra más obras'}
+                </p>
+
+                <p className="font-mono text-[11px] text-zinc-400 truncate mt-0.5">
+                  {stats.mostWatchedDirector?.bestMovie || ''}
+                </p>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+
+        {/* 3. INTÉRPRETE / ACTRIZ / ACTOR (FUCSIA / ROSA NEÓN) */}
+        <div className="group relative">
+          <div className="pointer-events-none absolute -inset-1 rounded-[26px] bg-linear-to-r from-rose-500/40 via-fuchsia-500/25 to-pink-400/35 opacity-60 blur-lg group-hover:opacity-100 transition duration-500" />
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.36, delay: 0.08 }}
+            whileHover={{ y: -4, scale: 1.01 }}
+            onClick={() => {
+              if (!stats.featuredCastPerson) return;
+              setArchiveModal({
+                eyebrow: castModalEyebrow,
+                title: stats.featuredCastPerson.name,
+                items: stats.featuredCastPerson.logs,
+              });
+            }}
+            className="relative h-full overflow-hidden rounded-3xl bg-[radial-gradient(circle_at_top_right,rgba(244,63,94,0.22),transparent_55%),linear-gradient(155deg,#1d0816_0%,#09080d_55%,#040509_100%)] border border-rose-400/45 group-hover:border-rose-300 p-5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] transition-all cursor-pointer flex flex-col justify-between"
+          >
+            <span className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t-2 border-l-2 border-rose-300/60 group-hover:border-rose-200 transition-colors" />
+            <span className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t-2 border-r-2 border-rose-300/60 group-hover:border-rose-200 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b-2 border-l-2 border-rose-300/60 group-hover:border-rose-200 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b-2 border-r-2 border-rose-300/60 group-hover:border-rose-200 transition-colors" />
+
+            <div className="flex items-start gap-3.5">
+              {stats.featuredCastPerson?.posters?.[0] ? (
+                <div className="relative shrink-0">
+                  <img
+                    src={stats.featuredCastPerson.posters[0]!}
+                    alt={stats.featuredCastPerson.name}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-16 h-24 rounded-xl object-cover border border-rose-300/50 group-hover:scale-105 transition-transform duration-300 shadow-[0_0_24px_rgba(244,63,94,0.28)]"
+                  />
+                  <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded-md bg-rose-400 text-zinc-950 font-mono text-[9px] font-black shadow">
+                    {stats.featuredCastPerson.count}x
+                  </span>
+                </div>
+              ) : (
+                <div className="p-3 rounded-2xl bg-rose-400/15 border border-rose-300/40 text-rose-300 shrink-0">
+                  <UserCheck className="w-5 h-5" />
+                </div>
+              )}
+
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-rose-300 font-black">
+                    {castTitleLabel}
+                  </span>
+                  <div
+                    className="flex items-center gap-0.5 bg-black/50 p-0.5 rounded-lg border border-rose-400/25"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {[
+                      { id: 'ALL', label: 'Todo' },
+                      { id: 'FEMALE', label: 'Actriz' },
+                      { id: 'MALE', label: 'Actor' },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setCastFilter(tab.id as CastFilter)}
+                        className={`px-1.5 py-0.5 rounded-md font-mono text-[9px] font-black transition cursor-pointer ${
+                          castFilter === tab.id
+                            ? 'bg-rose-400 text-zinc-950 shadow-[0_0_10px_rgba(251,113,133,0.6)]'
+                            : 'text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <p
+                  title={stats.featuredCastPerson?.name || ''}
+                  className="text-lg font-black text-white mt-1 tracking-tight leading-snug line-clamp-2 drop-shadow-[0_0_14px_rgba(244,63,94,0.22)]"
+                >
+                  {stats.featuredCastPerson?.name || 'Sin coincidencias'}
+                </p>
+
+                <p className="font-mono text-xs text-rose-300 font-extrabold mt-1 tabular-nums">
+                  {stats.featuredCastPerson
+                    ? `${stats.featuredCastPerson.count} películas · ★ ${stats.featuredCastPerson.avg}`
+                    : 'Agrega más títulos'}
+                </p>
+
+                <p className="font-mono text-[11px] text-zinc-300 truncate mt-0.5">
+                  {stats.featuredCastPerson
+                    ? `${stats.featuredCastPerson.movies?.[0] || ''} · VER (${stats.featuredCastPerson.count}) ▸`
+                    : ''}
+                </p>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+
+        {/* 4. GÉNERO DOMINANTE (ESMERALDA NEÓN) */}
+        <div className="group relative">
+          <div className="pointer-events-none absolute -inset-1 rounded-[26px] bg-linear-to-r from-emerald-400/35 via-teal-400/20 to-lime-400/30 opacity-60 blur-lg group-hover:opacity-100 transition duration-500" />
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, delay: 0.12 }}
+            whileHover={{ y: -4, scale: 1.01 }}
+            className="relative h-full overflow-hidden rounded-3xl bg-[radial-gradient(circle_at_top_right,rgba(52,211,153,0.18),transparent_55%),linear-gradient(155deg,#071b15_0%,#06090e_55%,#040509_100%)] border border-emerald-400/45 group-hover:border-emerald-300 p-5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] transition-all flex flex-col justify-between"
+          >
+            <span className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t-2 border-l-2 border-emerald-300/60 group-hover:border-emerald-200 transition-colors" />
+            <span className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t-2 border-r-2 border-emerald-300/60 group-hover:border-emerald-200 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b-2 border-l-2 border-emerald-300/60 group-hover:border-emerald-200 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b-2 border-r-2 border-emerald-300/60 group-hover:border-emerald-200 transition-colors" />
+
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-emerald-300 font-black">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]" />
+                  Género Dominante
+                </span>
+
+                <p className="text-2xl font-black text-white mt-1.5 tracking-tight leading-snug truncate drop-shadow-[0_0_14px_rgba(52,211,153,0.22)]">
+                  {stats.favoriteGenre?.name || 'Sin etiquetas'}
+                </p>
+
+                <p className="font-mono text-xs text-zinc-300 mt-2 tabular-nums">
+                  <span className="text-emerald-300 font-black">
+                    {stats.favoriteGenre?.pct ?? 0}%
+                  </span>{' '}
+                  del archivo · ★ {stats.favoriteGenre?.avg ?? '—'}
+                </p>
+
+                <p className="font-mono text-[11px] text-zinc-400 mt-1 tabular-nums">
+                  {stats.favoriteGenre?.count ?? 0} títulos etiquetados
+                </p>
               </div>
 
-              <p
-                title={stats.featuredCastPerson?.name || ''}
-                className="text-lg font-black text-white mt-1 tracking-tight leading-snug line-clamp-2"
-              >
-                {stats.featuredCastPerson?.name || 'Sin coincidencias'}
-              </p>
-              <p className="font-mono text-xs text-rose-300 font-extrabold mt-1 tabular-nums">
-                {stats.featuredCastPerson
-                  ? `${stats.featuredCastPerson.count} películas · ★ ${stats.featuredCastPerson.avg}`
-                  : 'Agrega más títulos'}
-              </p>
-              <p className="font-mono text-[11px] text-zinc-400 truncate mt-0.5">
-                {stats.featuredCastPerson
-                  ? `${stats.featuredCastPerson.movies?.[0] || ''} · VER (${stats.featuredCastPerson.count}) ▸`
-                  : ''}
-              </p>
+              <div className="p-3 rounded-2xl bg-emerald-400/15 border border-emerald-300/40 text-emerald-200 shadow-[0_0_20px_rgba(52,211,153,0.22)] shrink-0">
+                <Tags className="w-5 h-5" />
+              </div>
             </div>
-          </div>
-        </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.12 }}
-          whileHover={{ y: -3 }}
-          className="relative overflow-hidden rounded-2xl bg-linear-to-br from-[#0a1814] via-[#09090d] to-[#06070b] border border-emerald-400/35 hover:border-emerald-400/75 p-5 shadow-[0_14px_34px_rgba(0,0,0,0.5)] transition-all"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-emerald-300 font-bold">
-                Género Dominante
-              </p>
-              <p className="text-2xl font-black text-white mt-1 tracking-tight leading-snug truncate">
-                {stats.favoriteGenre?.name || 'Sin etiquetas'}
-              </p>
-              <p className="font-mono text-xs text-zinc-300 mt-2 tabular-nums">
-                <span className="text-emerald-300 font-extrabold">
-                  {stats.favoriteGenre?.pct ?? 0}%
-                </span>{' '}
-                del archivo · ★ {stats.favoriteGenre?.avg ?? '—'}
-              </p>
-              <p className="font-mono text-[11px] text-zinc-400 mt-1 tabular-nums">
-                {stats.favoriteGenre?.count ?? 0} títulos etiquetados
-              </p>
+            <div className="mt-4 pt-3 border-t border-emerald-400/15 space-y-1.5">
+              <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-linear-to-r from-emerald-400 via-teal-300 to-lime-300"
+                  style={{
+                    width: `${Math.min(100, stats.favoriteGenre?.pct ?? 0)}%`,
+                  }}
+                />
+              </div>
+              <div className="flex justify-between font-mono text-[9px] uppercase tracking-wider text-emerald-300/80 font-bold">
+                <span>Participación en bóveda</span>
+                <span>{stats.favoriteGenre?.pct ?? 0}%</span>
+              </div>
             </div>
-            <div className="p-3 rounded-xl bg-emerald-400/12 border border-emerald-400/30 text-emerald-300 shrink-0">
-              <Tags className="w-5 h-5" />
-            </div>
-          </div>
-        </motion.div>
+          </motion.div>
+        </div>
       </div>
 
       {/* FILA 2: RADIOGRAFÍA DE ARCHIVO + RANKINGS CON PÓSTER + GÉNEROS, DÉCADAS Y RITMO */}
