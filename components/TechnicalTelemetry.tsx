@@ -266,7 +266,27 @@ function TechnicalTelemetryComponent({
       .sort((a, b) => b.weighted - a.weighted || b.count - a.count)
       .slice(0, 5);
 
-    const favoriteDirector = topDirectors[0] || null;
+    const mostWatchedDirector =
+      Array.from(directorMap.entries())
+        .map(([name, val]) => ({
+          name,
+          count: val.count,
+          avg: Number((val.totalScore / val.count).toFixed(2)),
+          bestMovie: val.bestMovie,
+          bestPoster: val.bestPoster,
+        }))
+        .sort((a, b) => b.count - a.count || b.avg - a.avg)[0] || null;
+
+    const mostWatchedActor =
+      Array.from(actorGlobalMap.entries())
+        .map(([name, val]) => ({
+          name,
+          count: val.count,
+          avg: Number((val.totalScore / val.count).toFixed(2)),
+          movies: val.movies,
+          posters: val.posters,
+        }))
+        .sort((a, b) => b.count - a.count || b.avg - a.avg)[0] || null;
 
     const topDops = Array.from(dopMap.entries())
       .map(([name, val]) => {
@@ -307,8 +327,6 @@ function TechnicalTelemetryComponent({
       .sort((a, b) => b.count - a.count || b.avg - a.avg)
       .slice(0, 4);
 
-    const actorOfTheMonth = topActors[0] || null;
-
     const featuredPosters = logs
       .map((l) => l.movies?.poster_url)
       .filter((url): url is string => Boolean(url))
@@ -343,9 +361,9 @@ function TechnicalTelemetryComponent({
       globalAvg,
       strongestAxis,
       axisMetrics,
-      favoriteDirector,
+      mostWatchedDirector,
+      mostWatchedActor,
       favoriteGenre,
-      actorOfTheMonth,
       latestMonth,
       topDirectors,
       topDops,
@@ -446,10 +464,10 @@ function TechnicalTelemetryComponent({
           className="relative overflow-hidden rounded-2xl bg-linear-to-br from-[#191309] via-[#09090d] to-[#06070b] border border-amber-400/35 hover:border-amber-400/75 p-5 shadow-[0_14px_34px_rgba(0,0,0,0.5)] transition-all"
         >
           <div className="flex items-start gap-3.5">
-            {stats.favoriteDirector?.bestPoster ? (
+            {stats.mostWatchedDirector?.bestPoster ? (
               <img
-                src={stats.favoriteDirector.bestPoster}
-                alt={stats.favoriteDirector.bestMovie}
+                src={stats.mostWatchedDirector.bestPoster}
+                alt={stats.mostWatchedDirector.bestMovie}
                 loading="lazy"
                 decoding="async"
                 className="w-16 h-24 rounded-lg object-cover border border-amber-400/40 shrink-0 shadow-md"
@@ -462,18 +480,21 @@ function TechnicalTelemetryComponent({
 
             <div className="min-w-0 flex-1">
               <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-amber-300 font-bold">
-                Director Principal
+                Director Más Visto
               </p>
-              <p className="text-xl font-black text-white mt-1 tracking-tight leading-snug truncate">
-                {stats.favoriteDirector?.name || 'Pendiente'}
+              <p
+                title={stats.mostWatchedDirector?.name || ''}
+                className="text-lg font-black text-white mt-1 tracking-tight leading-snug line-clamp-2"
+              >
+                {stats.mostWatchedDirector?.name || 'Pendiente'}
               </p>
               <p className="font-mono text-xs text-amber-300 font-extrabold mt-1 tabular-nums">
-                {stats.favoriteDirector
-                  ? `${stats.favoriteDirector.avg}/10 · ${stats.favoriteDirector.count} obras`
+                {stats.mostWatchedDirector
+                  ? `${stats.mostWatchedDirector.count} obras · ★ ${stats.mostWatchedDirector.avg}`
                   : 'Registra más obras'}
               </p>
               <p className="font-mono text-[11px] text-zinc-400 truncate mt-0.5">
-                {stats.favoriteDirector?.bestMovie || ''}
+                {stats.mostWatchedDirector?.bestMovie || ''}
               </p>
             </div>
           </div>
@@ -487,10 +508,10 @@ function TechnicalTelemetryComponent({
           className="relative overflow-hidden rounded-2xl bg-linear-to-br from-[#1a0b14] via-[#09090d] to-[#06070b] border border-rose-400/35 hover:border-rose-400/75 p-5 shadow-[0_14px_34px_rgba(0,0,0,0.5)] transition-all"
         >
           <div className="flex items-start gap-3.5">
-            {stats.actorOfTheMonth?.posters?.[0] ? (
+            {stats.mostWatchedActor?.posters?.[0] ? (
               <img
-                src={stats.actorOfTheMonth.posters[0]!}
-                alt={stats.actorOfTheMonth.name}
+                src={stats.mostWatchedActor.posters[0]!}
+                alt={stats.mostWatchedActor.name}
                 loading="lazy"
                 decoding="async"
                 className="w-16 h-24 rounded-lg object-cover border border-rose-400/40 shrink-0 shadow-md"
@@ -503,18 +524,21 @@ function TechnicalTelemetryComponent({
 
             <div className="min-w-0 flex-1">
               <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-rose-300 font-bold">
-                Actor · {stats.latestMonth || 'Actual'}
+                Actor Más Visto
               </p>
-              <p className="text-xl font-black text-white mt-1 tracking-tight leading-snug truncate">
-                {stats.actorOfTheMonth?.name || 'Sin datos de elenco'}
+              <p
+                title={stats.mostWatchedActor?.name || ''}
+                className="text-lg font-black text-white mt-1 tracking-tight leading-snug line-clamp-2"
+              >
+                {stats.mostWatchedActor?.name || 'Sin datos de elenco'}
               </p>
               <p className="font-mono text-xs text-rose-300 font-extrabold mt-1 tabular-nums">
-                {stats.actorOfTheMonth
-                  ? `${stats.actorOfTheMonth.count} apariciones`
+                {stats.mostWatchedActor
+                  ? `${stats.mostWatchedActor.count} películas · ★ ${stats.mostWatchedActor.avg}`
                   : 'Registra una película nueva'}
               </p>
               <p className="font-mono text-[11px] text-zinc-400 truncate mt-0.5">
-                {stats.actorOfTheMonth?.movies?.[0] || ''}
+                {stats.mostWatchedActor?.movies?.[0] || ''}
               </p>
             </div>
           </div>
