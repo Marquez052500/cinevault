@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { WatchLogEntry, getDisplayScore } from '@/types/vault';
 import {
@@ -250,9 +250,6 @@ function TechnicalTelemetryComponent({
     null
   );
   const [castFilter, setCastFilter] = useState<CastFilter>('ALL');
-  const [actorPortraits, setActorPortraits] = useState<Record<string, string>>(
-    {}
-  );
 
   const stats = useMemo(() => {
     if (logs.length === 0) return null;
@@ -626,48 +623,6 @@ function TechnicalTelemetryComponent({
     };
   }, [logs, castFilter]);
 
-  useEffect(() => {
-    const candidates = [
-      ...(stats?.topActors.map((a) => a.name) || []),
-      ...(stats?.featuredCastPerson ? [stats.featuredCastPerson.name] : []),
-    ];
-    const uniqueMissing = Array.from(new Set(candidates)).filter(
-      (name) => name && !(name in actorPortraits)
-    );
-    if (uniqueMissing.length === 0) return;
-
-    let cancelled = false;
-
-    const fetchPortraits = async () => {
-      const next: Record<string, string> = {};
-      await Promise.all(
-        uniqueMissing.map(async (name) => {
-          try {
-            const res = await fetch(
-              `/api/actor-avatar?name=${encodeURIComponent(name)}`
-            );
-            if (!res.ok) return;
-            const data = await res.json();
-            if (data?.avatarUrl) {
-              next[name] = data.avatarUrl;
-            }
-          } catch {
-            // Mantiene el fallback con iniciales
-          }
-        })
-      );
-
-      if (!cancelled && Object.keys(next).length > 0) {
-        setActorPortraits((prev) => ({ ...prev, ...next }));
-      }
-    };
-
-    fetchPortraits();
-    return () => {
-      cancelled = true;
-    };
-  }, [stats?.topActors, stats?.featuredCastPerson, actorPortraits]);
-
   const openDecadeModal = (decade: string) => {
     const startYear = Number(decade.replace('s', ''));
     if (Number.isNaN(startYear)) return;
@@ -712,11 +667,7 @@ function TechnicalTelemetryComponent({
       ? 'PELÍCULAS DEL ACTOR MÁS VISTO'
       : 'PELÍCULAS DEL INTÉRPRETE MÁS VISTO';
 
-  const featuredActorImage = stats.featuredCastPerson
-    ? actorPortraits[stats.featuredCastPerson.name] ||
-      stats.featuredCastPerson.posters?.[0] ||
-      null
-    : null;
+  const featuredActorImage = stats.featuredCastPerson?.posters?.[0] || null;
 
   return (
     <section className="space-y-6">
@@ -894,7 +845,7 @@ function TechnicalTelemetryComponent({
                     alt={stats.featuredCastPerson?.name || 'Intérprete'}
                     loading="lazy"
                     decoding="async"
-                    className="w-15 h-22 rounded-lg object-cover object-top border border-white/12"
+                    className="w-15 h-22 rounded-lg object-cover border border-white/12"
                   />
                   {stats.featuredCastPerson && (
                     <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded bg-zinc-900 border border-amber-400/40 text-amber-300 font-mono text-[9px] font-bold tabular-nums">
@@ -1287,8 +1238,7 @@ function TechnicalTelemetryComponent({
 
             <div className="grid grid-cols-2 gap-2">
               {stats.topActors.map((actor) => {
-                const portrait =
-                  actorPortraits[actor.name] || actor.posters?.[0] || null;
+                const portrait = actor.posters?.[0] || null;
                 return (
                   <button
                     key={actor.name}
@@ -1309,7 +1259,7 @@ function TechnicalTelemetryComponent({
                         alt={actor.name}
                         loading="lazy"
                         decoding="async"
-                        className="w-8 h-10 rounded object-cover object-top border border-white/10 shrink-0"
+                        className="w-8 h-10 rounded object-cover border border-white/10 shrink-0"
                       />
                     ) : (
                       <div className="w-8 h-10 rounded bg-zinc-900 border border-white/10 flex items-center justify-center font-mono text-[10px] font-bold text-zinc-300 shrink-0">
