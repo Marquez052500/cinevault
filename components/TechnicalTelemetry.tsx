@@ -156,9 +156,9 @@ function TechnicalTelemetryComponent({
     let sumGlobal = 0;
     let rewatchCount = 0;
 
-    const latestMonth = logs[0]?.watched_at?.slice(0, 7) || '';
     const currentYear = String(new Date().getFullYear());
     let thisYearCount = 0;
+    const latestMonth = logs[0]?.watched_at?.slice(0, 7) || '';
     let thisMonthCount = 0;
 
     const directorMap = new Map<
@@ -182,10 +182,6 @@ function TechnicalTelemetryComponent({
       }
     >();
     const genreMap = new Map<string, { count: number; totalScore: number }>();
-    const actorMonthMap = new Map<
-      string,
-      { count: number; totalScore: number; movies: string[]; posters: (string | null)[] }
-    >();
     const actorGlobalMap = new Map<
       string,
       {
@@ -233,7 +229,6 @@ function TechnicalTelemetryComponent({
 
       const poster = log.movies?.poster_url || null;
       const cast = log.movies?.cast_members || [];
-      const isLatestMonth = ym === latestMonth;
 
       cast.forEach((actor) => {
         const prevG = actorGlobalMap.get(actor) || {
@@ -252,23 +247,6 @@ function TechnicalTelemetryComponent({
             !alreadyInGlobal && poster ? [...prevG.posters, poster] : prevG.posters,
           logs: [...prevG.logs, log],
         });
-
-        if (isLatestMonth) {
-          const prevM = actorMonthMap.get(actor) || {
-            count: 0,
-            totalScore: 0,
-            movies: [],
-            posters: [],
-          };
-          const alreadyInMonth = prevM.movies.includes(log.movies.title);
-          actorMonthMap.set(actor, {
-            count: prevM.count + 1,
-            totalScore: prevM.totalScore + score,
-            movies: alreadyInMonth ? prevM.movies : [...prevM.movies, log.movies.title],
-            posters:
-              !alreadyInMonth && poster ? [...prevM.posters, poster] : prevM.posters,
-          });
-        }
       });
 
       const dir = log.movies?.director;
@@ -398,14 +376,14 @@ function TechnicalTelemetryComponent({
 
     const favoriteGenre = topGenres[0] || null;
 
-    const actorSource = actorMonthMap.size > 0 ? actorMonthMap : actorGlobalMap;
-    const topActors = Array.from(actorSource.entries())
+    const topActors = Array.from(actorGlobalMap.entries())
       .map(([name, val]) => ({
         name,
         count: val.count,
         avg: Number((val.totalScore / val.count).toFixed(2)),
         movies: val.movies,
         posters: val.posters,
+        logs: [...val.logs].sort((a, b) => getDisplayScore(b) - getDisplayScore(a)),
       }))
       .sort((a, b) => b.count - a.count || b.avg - a.avg)
       .slice(0, 4);
@@ -447,7 +425,6 @@ function TechnicalTelemetryComponent({
       mostWatchedDirector,
       featuredCastPerson,
       favoriteGenre,
-      latestMonth,
       topDirectors,
       topDops,
       topGenres,
@@ -966,19 +943,27 @@ function TechnicalTelemetryComponent({
             <div className="flex items-center justify-between mb-2.5">
               <h3 className="font-extrabold text-sm text-white tracking-tight flex items-center gap-2">
                 <UserCheck className="w-4 h-4 text-rose-400" />
-                Elenco del Periodo
+                Elenco Más Repetido
               </h3>
-              <span className="font-mono text-[10px] text-rose-300 font-bold tabular-nums">
-                {stats.latestMonth}
+              <span className="font-mono text-[10px] text-rose-300 font-bold">
+                ARCHIVO TOTAL
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               {stats.topActors.map((actor) => (
-                <div
+                <button
                   key={actor.name}
-                  title={`Películas: ${actor.movies.join(', ')}`}
-                  className="flex items-center gap-2 rounded-xl bg-white/[0.025] border border-white/8 hover:border-rose-400/35 p-2 transition"
+                  type="button"
+                  onClick={() =>
+                    setArchiveModal({
+                      eyebrow: 'PELÍCULAS DEL INTÉRPRETE',
+                      title: actor.name,
+                      items: actor.logs,
+                    })
+                  }
+                  title={`Ver las ${actor.count} películas de ${actor.name}: ${actor.movies.join(', ')}`}
+                  className="flex items-center gap-2 rounded-xl bg-white/[0.025] border border-white/8 hover:border-rose-400/45 hover:bg-rose-400/8 p-2 transition text-left cursor-pointer"
                 >
                   {actor.posters?.[0] && (
                     <img
@@ -997,7 +982,7 @@ function TechnicalTelemetryComponent({
                       ×{actor.count} · {actor.movies[0]}
                     </p>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           </div>
