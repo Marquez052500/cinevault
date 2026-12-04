@@ -10,6 +10,7 @@ export interface MovieRecord {
   poster_url: string | null;
   runtime: number | null;
   overview: string | null;
+  tmdb_vote_average?: number | null;
   genres?: string[] | null;
   cast_members?: string[] | null;
 }
@@ -57,4 +58,16 @@ export function getTechnicalScore(
       5
     ).toFixed(2)
   );
+}
+
+export function getDisplayScore(log: WatchLogEntry): number {
+  const tmdbScore = log.movies?.tmdb_vote_average;
+  if (
+    typeof tmdbScore === 'number' &&
+    !Number.isNaN(tmdbScore) &&
+    tmdbScore > 0
+  ) {
+    return Number(tmdbScore.toFixed(1));
+  }
+  return getTechnicalScore(log);
 }

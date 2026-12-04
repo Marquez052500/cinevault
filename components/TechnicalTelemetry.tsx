@@ -2,7 +2,7 @@
 
 import { memo, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { WatchLogEntry, getTechnicalScore } from '@/types/vault';
+import { WatchLogEntry, getDisplayScore } from '@/types/vault';
 import {
   Film,
   Award,
@@ -135,7 +135,7 @@ function TechnicalTelemetryComponent({
       avgAxes.direction += log.direction;
       avgAxes.pacing += log.pacing;
 
-      const score = getTechnicalScore(log);
+      const score = getDisplayScore(log);
       sumGlobal += score;
       if (log.rewatch) rewatchCount += 1;
 
@@ -369,7 +369,7 @@ function TechnicalTelemetryComponent({
         const y = item.movies?.release_year;
         return typeof y === 'number' && y >= startYear && y <= endYear;
       })
-      .sort((a, b) => getTechnicalScore(b) - getTechnicalScore(a));
+      .sort((a, b) => getDisplayScore(b) - getDisplayScore(a));
   }, [logs, selectedDecade]);
 
   if (!stats) {
@@ -410,7 +410,7 @@ function TechnicalTelemetryComponent({
               </p>
               <p className="font-mono text-xs text-zinc-300 mt-2 tabular-nums">
                 <span className="text-cyan-300 font-extrabold">{stats.totalHours}h</span>{' '}
-                totales · Prom.{' '}
+                totales · Prom. TMDB{' '}
                 <span className="text-white font-bold">{stats.globalAvg}/10</span>
               </p>
             </div>
@@ -658,7 +658,7 @@ function TechnicalTelemetryComponent({
                 </h3>
               </div>
               <span className="font-mono text-[10px] text-zinc-400 uppercase">
-                PONDERADO
+                TMDB · PONDERADO
               </span>
             </div>
 
@@ -953,7 +953,7 @@ function TechnicalTelemetryComponent({
                   </div>
 
                   <span className="font-mono text-xs font-black text-amber-300 bg-amber-400/12 border border-amber-400/30 px-2 py-1 rounded-lg shrink-0 tabular-nums">
-                    {getTechnicalScore(item)}
+                    {getDisplayScore(item)}
                   </span>
                 </div>
               ))}
