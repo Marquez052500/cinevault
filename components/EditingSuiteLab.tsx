@@ -1,20 +1,18 @@
 'use client';
 
-import { memo, useEffect, useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
-import { WatchLogEntry, getDisplayScore } from '@/types/vault';
+import { useEffect, useMemo, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { cinemaAudio } from '@/lib/cinemaAudio';
+import { WatchLogEntry, getTechnicalScore } from '@/types/vault';
 import {
   Radar,
-  SplitSquareHorizontal,
   Flame,
-  Network,
-  SlidersHorizontal,
-  Sparkles,
-  Clock,
-  Camera,
-  Award,
+  Users,
+  Columns2,
+  History,
   X,
+  Film,
+  Sparkles,
 } from 'lucide-react';
 
 interface EditingSuiteLabProps {
@@ -23,713 +21,826 @@ interface EditingSuiteLabProps {
   onSelectLog: (id: string) => void;
 }
 
-const AXES = [
-  { key: 'cinematography' as const, label: 'Fotografía', short: 'FOTO', color: '#22d3ee' },
-  { key: 'screenplay' as const, label: 'Guion', short: 'GUION', color: '#fbbf24' },
-  { key: 'sound' as const, label: 'Sonido', short: 'SONIDO', color: '#fb7185' },
-  { key: 'direction' as const, label: 'Dirección', short: 'DIR', color: '#c084fc' },
-  { key: 'pacing' as const, label: 'Ritmo', short: 'RITMO', color: '#34d399' },
-];
-
-function polarToCartesian(cx: number, cy: number, radius: number, angleDeg: number) {
-  const rad = ((angleDeg - 90) * Math.PI) / 180;
-  return {
-    x: cx + radius * Math.cos(rad),
-    y: cy + radius * Math.sin(rad),
-  };
+interface DuoPair {
+  key: string;
+  title: string;
+  subtitle: string;
+  type: 'DoP' | 'Reparto';
+  logs: WatchLogEntry[];
 }
 
-function buildPolygonPoints(values: number[], cx: number, cy: number, maxRadius: number) {
-  return values
-    .map((val, idx) => {
-      const angle = (360 / values.length) * idx;
-      const r = (Math.max(0, Math.min(10, val)) / 10) * maxRadius;
-      const pt = polarToCartesian(cx, cy, r, angle);
-      return `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
-    })
-    .join(' ');
-}
+const DECADE_RANGES = [
+  { id: 'ALL', label: 'Todas' },
+  { id: '1970s', label: '70s', min: 1970, max: 1979 },
+  { id: '1980s', label: '80s', min: 1980, max: 1989 },
+  { id: '1990s', label: '90s', min: 1990, max: 1999 },
+  { id: '2000s', label: '00s', min: 2000, max: 2009 },
+  { id: '2010s', label: '10s', min: 2010, max: 2019 },
+  { id: '2020s', label: '20s', min: 2020, max: 2029 },
+] as const;
 
-function EditingSuiteLabComponent({
+export default function EditingSuiteLab({
   logs,
   selectedLog,
   onSelectLog,
 }: EditingSuiteLabProps) {
-  const [movieAId, setMovieAId] = useState<string>('');
-  const [movieBId, setMovieBId] = useState<string>('');
+  const activeLog = selectedLog || logs[0] || null;
+
+  const [compareAId, setCompareAId] = useState<string>('');
+  const [compareBId, setCompareBId] = useState<string>('');
   const [selectedEra, setSelectedEra] = useState<string>('ALL');
-  const [collabModal, setCollabModal] = useState<{
-    title: string;
-    subtitle: string;
-    items: WatchLogEntry[];
-  } | null>(null);
+  const [activeDuoModal, setActiveDuoModal] = useState<DuoPair | null>(null);
 
   useEffect(() => {
     if (logs.length === 0) return;
-    setMovieAId((prev) =>
-      prev && logs.some((l) => l.id === prev) ? prev : selectedLog?.id || logs[0].id
+    setCompareAId((prev) =>
+      prev && logs.some((l) => l.id === prev)
+        ? prev
+        : activeLog?.id || logs[0].id
     );
-    setMovieBId((prev) => {
+    setCompareBId((prev) => {
       if (prev && logs.some((l) => l.id === prev)) return prev;
-      return logs[1]?.id || logs[0].id;
+      const fallback = logs.find((l) => l.id !== (activeLog?.id || logs[0].id));
+      return fallback?.id || logs[0].id;
     });
-  }, [logs, selectedLog]);
+  }, [logs, activeLog?.id]);
 
-  // 1. Promedios globales para el Radar
+  // 1. Promedios técnicos de toda la bóveda
   const vaultAverages = useMemo(() => {
-    if (logs.length === 0) return [0, 0, 0, 0, 0];
-    const sums = [0, 0, 0, 0, 0];
-    logs.forEach((l) => {
-      sums[0] += l.cinematography;
-      sums[1] += l.screenplay;
-      sums[2] += l.sound;
-      sums[3] += l.direction;
-      sums[4] += l.pacing;
-    });
-    return sums.map((s) => Number((s / logs.length).toFixed(2)));
+    if (logs.length === 0) {
+      return {
+        cinematography: 0,
+        screenplay: 0,
+        sound: 0,
+        direction: 0,
+        pacing: 0,
+      };
+    }
+    const totals = logs.reduce(
+      (acc, item) => {
+        acc.cinematography += item.cinematography || 0;
+        acc.screenplay += item.screenplay || 0;
+        acc.sound += item.sound || 0;
+        acc.direction += item.direction || 0;
+        acc.pacing += item.pacing || 0;
+        return acc;
+      },
+      {
+        cinematography: 0,
+        screenplay: 0,
+        sound: 0,
+        direction: 0,
+        pacing: 0,
+      }
+    );
+
+    const n = logs.length;
+    return {
+      cinematography: totals.cinematography / n,
+      screenplay: totals.screenplay / n,
+      sound: totals.sound / n,
+      direction: totals.direction / n,
+      pacing: totals.pacing / n,
+    };
   }, [logs]);
 
-  const activeValues = useMemo(() => {
-    if (!selectedLog) return [0, 0, 0, 0, 0];
-    return [
-      selectedLog.cinematography,
-      selectedLog.screenplay,
-      selectedLog.sound,
-      selectedLog.direction,
-      selectedLog.pacing,
-    ];
-  }, [selectedLog]);
-
-  // 2. Películas A y B para el Split-Screen
-  const movieA = useMemo(
-    () => logs.find((l) => l.id === movieAId) || logs[0] || null,
-    [logs, movieAId]
-  );
-  const movieB = useMemo(
-    () => logs.find((l) => l.id === movieBId) || logs[1] || logs[0] || null,
-    [logs, movieBId]
-  );
-
-  // 3. Heatmap de actividad (últimas 16 semanas = 112 días)
+  // 2. Heatmap de 16 semanas (112 días)
   const heatmapData = useMemo(() => {
-    const countsByDay = new Map<string, number>();
-    logs.forEach((l) => {
-      if (!l.watched_at) return;
-      const day = l.watched_at.slice(0, 10);
-      countsByDay.set(day, (countsByDay.get(day) || 0) + 1);
+    const countsByDate = new Map<string, number>();
+    logs.forEach((item) => {
+      if (!item.watched_at) return;
+      const dayKey = item.watched_at.slice(0, 10);
+      countsByDate.set(dayKey, (countsByDate.get(dayKey) || 0) + 1);
     });
 
     const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
     const totalDays = 16 * 7;
-    const days: { date: string; count: number }[] = [];
+    const cells: {
+      dateStr: string;
+      count: number;
+      label: string;
+    }[] = [];
 
     for (let i = totalDays - 1; i >= 0; i--) {
       const d = new Date(today);
       d.setDate(today.getDate() - i);
-      const iso = d.toISOString().slice(0, 10);
-      days.push({ date: iso, count: countsByDay.get(iso) || 0 });
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const dateStr = `${yyyy}-${mm}-${dd}`;
+      cells.push({
+        dateStr,
+        count: countsByDate.get(dateStr) || 0,
+        label: d.toLocaleDateString('es-ES', {
+          day: '2-digit',
+          month: 'short',
+        }),
+      });
     }
 
-    const weeks: { date: string; count: number }[][] = [];
-    for (let w = 0; w < 16; w++) {
-      weeks.push(days.slice(w * 7, w * 7 + 7));
-    }
+    const activeDays = cells.filter((c) => c.count > 0).length;
+    const totalInWindow = cells.reduce((sum, c) => sum + c.count, 0);
 
-    const activeDaysCount = days.filter((d) => d.count > 0).length;
-    return { weeks, activeDaysCount };
+    return { cells, activeDays, totalInWindow };
   }, [logs]);
 
-  // 4. Matriz de colaboraciones (Director + DoP y Director + Actor)
-  const collaborations = useMemo(() => {
-    const dirDopMap = new Map<
-      string,
-      { director: string; partner: string; role: string; items: WatchLogEntry[] }
-    >();
+  // 3. Duplas Cinematográficas (Director + DoP y Director + Actor)
+  const topDuos = useMemo(() => {
+    const dopMap = new Map<string, DuoPair>();
+    const actorMap = new Map<string, DuoPair>();
 
-    logs.forEach((log) => {
-      const dir = log.movies?.director;
-      const dop = log.movies?.cinematographer;
-      if (
-        dir &&
-        dir !== 'Desconocido' &&
-        dop &&
-        dop !== 'No acreditado' &&
-        dop !== 'Desconocido'
-      ) {
-        const key = `DOP::${dir}::${dop}`;
-        const prev = dirDopMap.get(key) || {
-          director: dir,
-          partner: dop,
-          role: 'DoP',
-          items: [],
-        };
-        prev.items.push(log);
-        dirDopMap.set(key, prev);
+    logs.forEach((item) => {
+      const dir = item.movies?.director?.trim();
+      if (!dir || dir === 'Desconocido') return;
+
+      const dop = item.movies?.cinematographer?.trim();
+      if (dop && dop !== 'Desconocido') {
+        const key = `dop:${dir}__${dop}`;
+        const existing = dopMap.get(key);
+        if (existing) {
+          existing.logs.push(item);
+        } else {
+          dopMap.set(key, {
+            key,
+            title: `${dir} × ${dop}`,
+            subtitle: 'Dirección + Fotografía',
+            type: 'DoP',
+            logs: [item],
+          });
+        }
       }
 
-      const cast = log.movies?.cast_members?.slice(0, 3) || [];
-      cast.forEach((actor) => {
-        if (!dir || dir === 'Desconocido') return;
-        const key = `ACT::${dir}::${actor}`;
-        const prev = dirDopMap.get(key) || {
-          director: dir,
-          partner: actor,
-          role: 'Elenco',
-          items: [],
-        };
-        prev.items.push(log);
-        dirDopMap.set(key, prev);
+      const cast = item.movies?.cast_members || [];
+      cast.slice(0, 4).forEach((actor) => {
+        const cleanActor = actor?.trim();
+        if (!cleanActor) return;
+        const key = `cast:${dir}__${cleanActor}`;
+        const existing = actorMap.get(key);
+        if (existing) {
+          existing.logs.push(item);
+        } else {
+          actorMap.set(key, {
+            key,
+            title: `${dir} × ${cleanActor}`,
+            subtitle: 'Dirección + Reparto',
+            type: 'Reparto',
+            logs: [item],
+          });
+        }
       });
     });
 
-    return Array.from(dirDopMap.values())
-      .filter((c) => c.items.length >= 2)
-      .sort((a, b) => b.items.length - a.items.length)
+    const combined = [
+      ...Array.from(dopMap.values()).filter((d) => d.logs.length >= 2),
+      ...Array.from(actorMap.values()).filter((d) => d.logs.length >= 2),
+    ];
+
+    return combined
+      .sort((a, b) => b.logs.length - a.logs.length)
       .slice(0, 6);
   }, [logs]);
 
-  // 5. Scrubber / Timeline de Décadas
+  // 4. Comparador Split-Screen A / B
+  const logA = useMemo(
+    () => logs.find((l) => l.id === compareAId) || activeLog,
+    [logs, compareAId, activeLog]
+  );
+  const logB = useMemo(
+    () => logs.find((l) => l.id === compareBId) || logs[1] || activeLog,
+    [logs, compareBId, activeLog]
+  );
+
+  // 5. Scrubber / Timeline por Eras
   const eraStats = useMemo(() => {
-    const eras = ['ALL', '1970s', '1980s', '1990s', '2000s', '2010s', '2020s'];
-    return eras.map((era) => {
-      if (era === 'ALL') {
-        const avg =
-          logs.length > 0
-            ? (
-                logs.reduce((acc, l) => acc + getDisplayScore(l), 0) / logs.length
-              ).toFixed(2)
-            : '0.00';
-        return { era, count: logs.length, avg, topMovies: logs.slice(0, 4) };
-      }
-      const start = Number(era.replace('s', ''));
-      const filtered = logs
-        .filter((l) => {
-          const y = l.movies?.release_year;
-          return typeof y === 'number' && y >= start && y <= start + 9;
-        })
-        .sort((a, b) => getDisplayScore(b) - getDisplayScore(a));
+    return DECADE_RANGES.filter((d) => d.id !== 'ALL').map((decade) => {
+      const items = logs.filter((l) => {
+        const y = l.movies?.release_year;
+        return typeof y === 'number' && y >= decade.min && y <= decade.max;
+      });
       const avg =
-        filtered.length > 0
-          ? (
-              filtered.reduce((acc, l) => acc + getDisplayScore(l), 0) /
-              filtered.length
-            ).toFixed(2)
-          : '—';
-      return { era, count: filtered.length, avg, topMovies: filtered.slice(0, 4) };
+        items.length > 0
+          ? items.reduce((acc, cur) => acc + getTechnicalScore(cur), 0) /
+            items.length
+          : 0;
+      return {
+        id: decade.id,
+        label: decade.label,
+        count: items.length,
+        avg,
+      };
     });
   }, [logs]);
 
-  const activeEraData = useMemo(
-    () => eraStats.find((e) => e.era === selectedEra) || eraStats[0],
-    [eraStats, selectedEra]
-  );
+  const eraFilteredLogs = useMemo(() => {
+    if (selectedEra === 'ALL') return logs;
+    const range = DECADE_RANGES.find((d) => d.id === selectedEra);
+    if (!range || range.id === 'ALL') return logs;
+    return logs.filter((l) => {
+      const y = l.movies?.release_year;
+      return typeof y === 'number' && y >= range.min && y <= range.max;
+    });
+  }, [logs, selectedEra]);
 
   if (logs.length === 0) return null;
 
-  const cx = 135;
-  const cy = 125;
-  const maxR = 82;
+  const getHeatmapColor = (count: number) => {
+    if (count === 0) return 'bg-zinc-900/90 border-white/5';
+    if (count === 1) return 'bg-amber-500/35 border-amber-400/40';
+    if (count === 2) return 'bg-amber-400/65 border-amber-300/60';
+    return 'bg-amber-300 border-amber-200 shadow-[0_0_8px_rgba(251,191,36,0.5)]';
+  };
 
   return (
     <section className="space-y-6">
-      {/* Encabezado de Sección */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-cyan-300 font-black">
-            ● MÓDULO AVANZADO DE ANÁLISIS
-          </span>
-          <h2 className="text-lg font-black text-white tracking-tight">
-            Laboratorio de Montaje & Telemetría Profunda
-          </h2>
-        </div>
-        <span className="font-mono text-[11px] text-zinc-400">
-          Radar · Split-Screen A/B · Heatmap · Duplas · Línea de Tiempo
-        </span>
-      </div>
-
-      {/* FILA A: RADAR TÉCNICO + HEATMAP + DUPLAS */}
+      {/* FILA 1: Radar Técnico vs Bóveda + Heatmap + Duplas */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* 1. RADAR POLIGONAL DE 5 EJES */}
-        <div className="lg:col-span-4 rounded-2xl bg-[#07080d] border border-cyan-400/25 p-5 flex flex-col justify-between shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
-              <Radar className="w-4 h-4 text-cyan-400" />
-              Radar Técnico vs. Bóveda
-            </h3>
-            <span className="font-mono text-[10px] text-amber-300 font-bold truncate max-w-[140px]">
-              {selectedLog?.movies?.title || 'Selecciona rollo'}
-            </span>
+        {/* Radar SVG de 5 ejes con valores numéricos y escala */}
+        <div className="lg:col-span-5 rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Radar className="w-4 h-4 text-cyan-400 shrink-0" />
+              <h3 className="font-bold text-sm text-white truncate">
+                Radar Técnico vs. Bóveda
+              </h3>
+            </div>
+            {activeLog && (
+              <span className="font-mono text-[10px] text-amber-300 truncate max-w-[160px]">
+                {activeLog.movies?.title}
+              </span>
+            )}
           </div>
 
-          <div className="my-2 flex items-center justify-center">
-            <svg viewBox="0 0 270 250" className="w-full max-w-[270px] h-auto overflow-visible">
-              {/* Anillos concéntricos */}
-              {[2, 4, 6, 8, 10].map((level) => (
-                <polygon
-                  key={level}
-                  points={buildPolygonPoints(
-                    [level, level, level, level, level],
-                    cx,
-                    cy,
-                    maxR
-                  )}
-                  fill="none"
-                  stroke="rgba(255,255,255,0.08)"
-                  strokeWidth="1"
-                />
-              ))}
-
-              {/* Líneas radiales */}
-              {AXES.map((axis, idx) => {
-                const angle = (360 / AXES.length) * idx;
-                const outer = polarToCartesian(cx, cy, maxR, angle);
-                const labelPt = polarToCartesian(cx, cy, maxR + 22, angle);
+          <div className="flex-1 flex items-center justify-center py-2">
+            <svg
+              viewBox="0 0 320 270"
+              className="w-full max-w-[340px] h-auto overflow-visible"
+            >
+              {/* Anillos concéntricos (2, 4, 6, 8, 10) */}
+              {[2, 4, 6, 8, 10].map((level) => {
+                const r = (level / 10) * 82;
+                const pts = Array.from({ length: 5 })
+                  .map((_, idx) => {
+                    const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / 5;
+                    return `${160 + r * Math.cos(angle)},${138 + r * Math.sin(angle)}`;
+                  })
+                  .join(' ');
                 return (
-                  <g key={axis.key}>
-                    <line
-                      x1={cx}
-                      y1={cy}
-                      x2={outer.x}
-                      y2={outer.y}
-                      stroke="rgba(255,255,255,0.1)"
+                  <g key={level}>
+                    <polygon
+                      points={pts}
+                      fill="none"
+                      stroke="rgba(255,255,255,0.08)"
                       strokeWidth="1"
                     />
                     <text
-                      x={labelPt.x}
-                      y={labelPt.y}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      fill={axis.color}
-                      fontSize="9"
-                      fontWeight="800"
+                      x={163}
+                      y={138 - r + 3}
+                      fill="rgba(161,161,170,0.45)"
+                      fontSize="7"
                       fontFamily="monospace"
                     >
-                      {axis.short}
+                      {level}
                     </text>
                   </g>
                 );
               })}
 
-              {/* Polígono Promedio Global Bóveda */}
+              {/* Ejes radiales */}
+              {Array.from({ length: 5 }).map((_, idx) => {
+                const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / 5;
+                return (
+                  <line
+                    key={idx}
+                    x1={160}
+                    y1={138}
+                    x2={160 + 82 * Math.cos(angle)}
+                    y2={138 + 82 * Math.sin(angle)}
+                    stroke="rgba(255,255,255,0.08)"
+                    strokeWidth="1"
+                  />
+                );
+              })}
+
+              {/* Polígono Promedio Bóveda (Cian punteado) */}
               <polygon
-                points={buildPolygonPoints(vaultAverages, cx, cy, maxR)}
-                fill="rgba(34, 211, 238, 0.14)"
+                points={[
+                  vaultAverages.cinematography,
+                  vaultAverages.screenplay,
+                  vaultAverages.sound,
+                  vaultAverages.direction,
+                  vaultAverages.pacing,
+                ]
+                  .map((val, idx) => {
+                    const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / 5;
+                    const r = (val / 10) * 82;
+                    return `${160 + r * Math.cos(angle)},${138 + r * Math.sin(angle)}`;
+                  })
+                  .join(' ')}
+                fill="rgba(34,211,238,0.08)"
                 stroke="#22d3ee"
                 strokeWidth="1.6"
-                strokeDasharray="3 3"
+                strokeDasharray="4 3"
               />
 
-              {/* Polígono Película Seleccionada */}
-              {selectedLog && (
+              {/* Polígono Rollo Activo (Ámbar sólido) */}
+              {activeLog && (
                 <polygon
-                  points={buildPolygonPoints(activeValues, cx, cy, maxR)}
-                  fill="rgba(251, 191, 36, 0.24)"
+                  points={[
+                    activeLog.cinematography,
+                    activeLog.screenplay,
+                    activeLog.sound,
+                    activeLog.direction,
+                    activeLog.pacing,
+                  ]
+                    .map((val, idx) => {
+                      const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / 5;
+                      const r = (val / 10) * 82;
+                      return `${160 + r * Math.cos(angle)},${138 + r * Math.sin(angle)}`;
+                    })
+                    .join(' ')}
+                  fill="rgba(251,191,36,0.22)"
                   stroke="#fbbf24"
                   strokeWidth="2.2"
                 />
               )}
+
+              {/* Etiquetas + Puntajes exactos en cada esquina */}
+              {[
+                {
+                  label: 'FOTO',
+                  color: '#22d3ee',
+                  activeVal: activeLog?.cinematography ?? 0,
+                  avgVal: vaultAverages.cinematography,
+                  x: 160,
+                  y: 26,
+                  anchor: 'middle' as const,
+                },
+                {
+                  label: 'GUION',
+                  color: '#fbbf24',
+                  activeVal: activeLog?.screenplay ?? 0,
+                  avgVal: vaultAverages.screenplay,
+                  x: 256,
+                  y: 96,
+                  anchor: 'start' as const,
+                },
+                {
+                  label: 'SONIDO',
+                  color: '#fb7185',
+                  activeVal: activeLog?.sound ?? 0,
+                  avgVal: vaultAverages.sound,
+                  x: 224,
+                  y: 222,
+                  anchor: 'start' as const,
+                },
+                {
+                  label: 'DIR',
+                  color: '#c084fc',
+                  activeVal: activeLog?.direction ?? 0,
+                  avgVal: vaultAverages.direction,
+                  x: 96,
+                  y: 222,
+                  anchor: 'end' as const,
+                },
+                {
+                  label: 'RITMO',
+                  color: '#34d399',
+                  activeVal: activeLog?.pacing ?? 0,
+                  avgVal: vaultAverages.pacing,
+                  x: 64,
+                  y: 96,
+                  anchor: 'end' as const,
+                },
+              ].map((axis) => (
+                <g key={axis.label}>
+                  <text
+                    x={axis.x}
+                    y={axis.y}
+                    textAnchor={axis.anchor}
+                    fill={axis.color}
+                    fontSize="10"
+                    fontWeight="bold"
+                    fontFamily="monospace"
+                  >
+                    {axis.label}
+                  </text>
+                  <text
+                    x={axis.x}
+                    y={axis.y + 13}
+                    textAnchor={axis.anchor}
+                    fill="#f4f4f5"
+                    fontSize="9.5"
+                    fontWeight="bold"
+                    fontFamily="monospace"
+                  >
+                    {axis.activeVal}
+                    <tspan fill="#71717a" fontWeight="normal">
+                      {' '}
+                      / {axis.avgVal.toFixed(1)}
+                    </tspan>
+                  </text>
+                </g>
+              ))}
             </svg>
           </div>
 
-          <div className="flex items-center justify-between pt-2 border-t border-white/10 font-mono text-[10px]">
-            <span className="inline-flex items-center gap-1.5 text-amber-300 font-bold">
-              <span className="w-2.5 h-2.5 rounded-xs bg-amber-400/50 border border-amber-300" />
+          <div className="flex items-center justify-between pt-3 border-t border-white/10 font-mono text-[10px]">
+            <span className="inline-flex items-center gap-1.5 text-amber-300">
+              <span className="w-2.5 h-2.5 rounded-xs bg-amber-400/40 border border-amber-400" />
               Rollo Activo
             </span>
-            <span className="inline-flex items-center gap-1.5 text-cyan-300 font-bold">
-              <span className="w-2.5 h-2.5 rounded-xs bg-cyan-400/30 border border-dashed border-cyan-300" />
+            <span className="inline-flex items-center gap-1.5 text-cyan-300">
+              <span className="w-2.5 h-2.5 rounded-xs bg-cyan-400/20 border border-dashed border-cyan-400" />
               Promedio ({logs.length})
             </span>
           </div>
         </div>
 
-        {/* 2. HEATMAP DE VISIONADO (16 SEMANAS) */}
-        <div className="lg:col-span-4 rounded-2xl bg-[#07080d] border border-emerald-400/25 p-5 flex flex-col justify-between shadow-[0_14px_36px_rgba(0,0,0,0.55)] space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
-              <Flame className="w-4 h-4 text-emerald-400" />
-              Mapa de Calor · Proyecciones
-            </h3>
-            <span className="font-mono text-[10px] text-emerald-300 font-bold">
-              16 SEMANAS
-            </span>
-          </div>
+        {/* Heatmap de 16 semanas + Duplas Cinematográficas */}
+        <div className="lg:col-span-7 space-y-6">
+          {/* Heatmap */}
+          <div className="rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Flame className="w-4 h-4 text-orange-400" />
+                <h3 className="font-bold text-sm text-white">
+                  Mapa de Calor de Proyecciones (16 Semanas)
+                </h3>
+              </div>
+              <span className="font-mono text-[10px] text-zinc-400">
+                {heatmapData.totalInWindow} rollos en {heatmapData.activeDays} días activos
+              </span>
+            </div>
 
-          <div className="overflow-x-auto py-1">
-            <div className="grid grid-flow-col auto-cols-fr gap-1.5 min-w-[260px]">
-              {heatmapData.weeks.map((week, wIdx) => (
-                <div key={wIdx} className="grid grid-rows-7 gap-1.5">
-                  {week.map((day) => {
-                    const intensity =
-                      day.count === 0
-                        ? 'bg-zinc-900/90 border-white/5'
-                        : day.count === 1
-                        ? 'bg-emerald-500/35 border-emerald-400/40'
-                        : day.count === 2
-                        ? 'bg-emerald-400/70 border-emerald-300/70'
-                        : 'bg-amber-400 border-amber-200 shadow-[0_0_8px_rgba(251,191,36,0.6)]';
-                    return (
-                      <div
-                        key={day.date}
-                        title={`${day.date}: ${day.count} ${
-                          day.count === 1 ? 'película' : 'películas'
-                        }`}
-                        className={`aspect-square rounded-[4px] border transition-transform hover:scale-125 ${intensity}`}
-                      />
-                    );
-                  })}
-                </div>
+            <div className="grid grid-flow-col grid-rows-7 gap-1 overflow-x-auto pb-1">
+              {heatmapData.cells.map((cell) => (
+                <div
+                  key={cell.dateStr}
+                  title={`${cell.label} (${cell.dateStr}): ${cell.count} película(s)`}
+                  className={`w-3.5 h-3.5 rounded-[3px] border transition-transform hover:scale-125 ${getHeatmapColor(
+                    cell.count
+                  )}`}
+                />
               ))}
             </div>
-          </div>
 
-          <div className="flex items-center justify-between pt-2 border-t border-white/10 font-mono text-[10px] text-zinc-400">
-            <span>
-              <strong className="text-emerald-300">{heatmapData.activeDaysCount}</strong>{' '}
-              días con sesión
-            </span>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center justify-end gap-1.5 font-mono text-[9px] text-zinc-500">
               <span>Menos</span>
-              <span className="w-2.5 h-2.5 rounded-[2px] bg-zinc-900 border border-white/10" />
-              <span className="w-2.5 h-2.5 rounded-[2px] bg-emerald-500/35" />
-              <span className="w-2.5 h-2.5 rounded-[2px] bg-emerald-400/70" />
-              <span className="w-2.5 h-2.5 rounded-[2px] bg-amber-400" />
+              <span className="w-2.5 h-2.5 rounded-[2px] bg-zinc-900 border border-white/5" />
+              <span className="w-2.5 h-2.5 rounded-[2px] bg-amber-500/35 border border-amber-400/40" />
+              <span className="w-2.5 h-2.5 rounded-[2px] bg-amber-400/65 border border-amber-300/60" />
+              <span className="w-2.5 h-2.5 rounded-[2px] bg-amber-300 border border-amber-200" />
               <span>Más</span>
             </div>
           </div>
-        </div>
 
-        {/* 3. MATRIZ DE COLABORACIONES (DIRECTOR ↔ DOP / ELENCO) */}
-        <div className="lg:col-span-4 rounded-2xl bg-[#07080d] border border-rose-400/25 p-5 flex flex-col justify-between shadow-[0_14px_36px_rgba(0,0,0,0.55)] space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
-              <Network className="w-4 h-4 text-rose-400" />
-              Duplas Cinematográficas
-            </h3>
-            <span className="font-mono text-[10px] text-rose-300 font-bold">
-              SINERGIA
-            </span>
-          </div>
-
-          {collaborations.length > 0 ? (
-            <div className="space-y-2">
-              {collaborations.map((c) => (
-                <button
-                  key={`${c.role}-${c.director}-${c.partner}`}
-                  type="button"
-                  onClick={() => {
-                    cinemaAudio.playSprocketTick();
-                    setCollabModal({
-                      title: `${c.director} + ${c.partner}`,
-                      subtitle: `COLABORACIÓN (${c.role.toUpperCase()})`,
-                      items: c.items,
-                    });
-                  }}
-                  className="w-full flex items-center justify-between gap-2 rounded-xl bg-white/[0.025] hover:bg-rose-400/10 border border-white/8 hover:border-rose-400/40 px-3 py-2 text-left transition cursor-pointer"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-extrabold text-white truncate">
-                      {c.director}{' '}
-                      <span className="text-rose-400 font-mono">×</span> {c.partner}
-                    </p>
-                    <p className="font-mono text-[10px] text-zinc-400 truncate">
-                      {c.items.map((i) => i.movies?.title).join(' · ')}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="px-1.5 py-0.5 rounded bg-white/8 font-mono text-[9px] text-zinc-300">
-                      {c.role}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-md bg-rose-400/15 border border-rose-400/35 font-mono text-[11px] font-black text-rose-300">
-                      {c.items.length}x
-                    </span>
-                  </div>
-                </button>
-              ))}
+          {/* Duplas Recurrentes */}
+          <div className="rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Users className="w-4 h-4 text-rose-400" />
+                <h3 className="font-bold text-sm text-white">
+                  Duplas Cinematográficas Recurrentes
+                </h3>
+              </div>
+              <span className="font-mono text-[10px] text-zinc-400">
+                Clic para ver filmografía en bóveda
+              </span>
             </div>
-          ) : (
-            <p className="font-mono text-xs text-zinc-400 py-8 text-center">
-              Registra más obras de tus directores favoritos para detectar duplas recurrentes.
-            </p>
-          )}
+
+            {topDuos.length === 0 ? (
+              <p className="font-mono text-xs text-zinc-500 py-4 text-center">
+                Aún no hay duplas con 2 o más registros en la bóveda.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {topDuos.map((duo) => (
+                  <button
+                    key={duo.key}
+                    type="button"
+                    onClick={() => {
+                      cinemaAudio.playSprocketTick();
+                      setActiveDuoModal(duo);
+                    }}
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl bg-zinc-950/90 hover:bg-zinc-900 border border-white/10 hover:border-amber-400/40 text-left transition cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white truncate">
+                        {duo.title}
+                      </p>
+                      <p className="font-mono text-[10px] text-zinc-400">
+                        {duo.subtitle}
+                      </p>
+                    </div>
+                    <span className="px-2 py-1 rounded-lg bg-amber-400/15 border border-amber-400/30 font-mono text-[11px] font-extrabold text-amber-300 shrink-0">
+                      {duo.logs.length}x
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* FILA B: COMPARADOR SPLIT-SCREEN A / B + SCRUBBER DE ERAS */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* COMPARADOR SPLIT-SCREEN A / B */}
-        <div className="lg:col-span-7 rounded-2xl bg-[#07080d] border border-amber-400/25 p-5 space-y-4 shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
-              <SplitSquareHorizontal className="w-4 h-4 text-amber-400" />
-              Comparador Split-Screen A / B
-            </h3>
-            <span className="font-mono text-[10px] text-amber-300 font-bold">
+      {/* FILA 2: Comparador Split-Screen A / B */}
+      {logA && logB && (
+        <div className="rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Columns2 className="w-4 h-4 text-amber-400" />
+              <h3 className="font-bold text-sm text-white">
+                Comparador Split-Screen A / B
+              </h3>
+            </div>
+            <span className="font-mono text-[10px] text-cyan-300">
               CARA A CARA TÉCNICO
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <select
-              value={movieA?.id || ''}
-              onChange={(e) => setMovieAId(e.target.value)}
-              className="w-full rounded-xl bg-black/80 border border-amber-400/35 px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-amber-300"
+              value={logA.id}
+              onChange={(e) => setCompareAId(e.target.value)}
+              className="w-full bg-zinc-950 border border-amber-400/40 rounded-xl px-3 py-2 font-mono text-xs text-amber-200 focus:outline-none"
             >
-              {logs.map((l) => (
-                <option key={l.id} value={l.id}>
-                  A · {l.movies?.title} ({l.movies?.release_year})
+              {logs.map((item) => (
+                <option key={item.id} value={item.id}>
+                  A · {item.movies?.title} ({item.movies?.release_year || 'S/F'})
                 </option>
               ))}
             </select>
 
             <select
-              value={movieB?.id || ''}
-              onChange={(e) => setMovieBId(e.target.value)}
-              className="w-full rounded-xl bg-black/80 border border-cyan-400/35 px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-cyan-300"
+              value={logB.id}
+              onChange={(e) => setCompareBId(e.target.value)}
+              className="w-full bg-zinc-950 border border-cyan-400/40 rounded-xl px-3 py-2 font-mono text-xs text-cyan-200 focus:outline-none"
             >
-              {logs.map((l) => (
-                <option key={l.id} value={l.id}>
-                  B · {l.movies?.title} ({l.movies?.release_year})
+              {logs.map((item) => (
+                <option key={item.id} value={item.id}>
+                  B · {item.movies?.title} ({item.movies?.release_year || 'S/F'})
                 </option>
               ))}
             </select>
           </div>
 
-          {movieA && movieB && (
-            <div className="space-y-4">
-              {/* Cabecera visual A vs B */}
-              <div className="grid grid-cols-2 gap-3">
-                {[
-                  { item: movieA, tag: 'ROLLO A', accent: 'border-amber-400/40 text-amber-300' },
-                  { item: movieB, tag: 'ROLLO B', accent: 'border-cyan-400/40 text-cyan-300' },
-                ].map(({ item, tag, accent }) => (
-                  <div
-                    key={item.id}
-                    onClick={() => onSelectLog(item.id)}
-                    className={`flex items-center gap-3 rounded-xl bg-white/[0.025] border ${accent} p-2.5 cursor-pointer hover:bg-white/[0.05] transition`}
-                  >
-                    {item.movies?.poster_url && (
-                      <img
-                        src={item.movies.poster_url}
-                        alt={item.movies.title}
-                        className="w-11 h-16 rounded-lg object-cover shrink-0"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <span className="font-mono text-[9px] font-black tracking-widest block">
-                        {tag} · ★ {getDisplayScore(item)}
-                      </span>
-                      <p className="text-xs font-extrabold text-white truncate">
-                        {item.movies?.title}
-                      </p>
-                      <p className="font-mono text-[10px] text-zinc-400 truncate">
-                        {item.movies?.director} · {item.movies?.runtime || '—'} min
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Barras enfrentadas eje por eje */}
-              <div className="space-y-2.5 pt-1">
-                {AXES.map((axis) => {
-                  const valA = movieA[axis.key];
-                  const valB = movieB[axis.key];
-                  return (
-                    <div key={axis.key} className="space-y-1">
-                      <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
-                        <span
-                          className={`font-black ${
-                            valA >= valB ? 'text-amber-300' : 'text-zinc-400'
-                          }`}
-                        >
-                          {valA}/10
-                        </span>
-                        <span className="text-zinc-300 font-semibold">
-                          {axis.label}
-                        </span>
-                        <span
-                          className={`font-black ${
-                            valB >= valA ? 'text-cyan-300' : 'text-zinc-400'
-                          }`}
-                        >
-                          {valB}/10
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5 h-2">
-                        <div className="bg-zinc-900 rounded-l-full overflow-hidden flex justify-end">
-                          <div
-                            className="h-full bg-amber-400 rounded-l-full"
-                            style={{ width: `${valA * 10}%` }}
-                          />
-                        </div>
-                        <div className="bg-zinc-900 rounded-r-full overflow-hidden">
-                          <div
-                            className="h-full bg-cyan-400 rounded-r-full"
-                            style={{ width: `${valB * 10}%` }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* TIMELINE / SCRUBBER DE ERAS CINEMATOGRÁFICAS */}
-        <div className="lg:col-span-5 rounded-2xl bg-[#07080d] border border-purple-400/25 p-5 flex flex-col justify-between space-y-4 shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
-                <SlidersHorizontal className="w-4 h-4 text-purple-400" />
-                Timeline / Scrubber de Eras
-              </h3>
-              <span className="font-mono text-[10px] text-purple-300 font-bold">
-                {activeEraData.count} ROLLOS · ★ {activeEraData.avg}
-              </span>
-            </div>
-
-            {/* Selector tipo mesa de tiempo */}
-            <div className="flex flex-wrap gap-1.5 bg-black/75 border border-white/10 p-1.5 rounded-xl">
-              {eraStats.map((item) => (
-                <button
-                  key={item.era}
-                  type="button"
-                  onClick={() => {
-                    cinemaAudio.playSprocketTick();
-                    setSelectedEra(item.era);
-                  }}
-                  className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-bold transition cursor-pointer ${
-                    selectedEra === item.era
-                      ? 'bg-purple-400 text-zinc-950 shadow'
-                      : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {item.era === 'ALL' ? 'Todas' : item.era}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Joyas destacadas de la era seleccionada */}
-          <div className="space-y-2">
-            <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-purple-300" />
-              Destacadas de {selectedEra === 'ALL' ? 'toda la bóveda' : selectedEra}
-            </p>
-
-            {activeEraData.topMovies.length > 0 ? (
-              <div className="grid grid-cols-2 gap-2.5">
-                {activeEraData.topMovies.map((m) => (
-                  <motion.button
-                    key={m.id}
-                    type="button"
-                    whileHover={{ y: -2 }}
-                    onClick={() => {
-                      cinemaAudio.playSprocketTick();
-                      onSelectLog(m.id);
-                    }}
-                    className="flex items-center gap-2.5 rounded-xl bg-white/[0.025] hover:bg-purple-400/10 border border-white/10 hover:border-purple-400/40 p-2 text-left transition cursor-pointer"
-                  >
-                    {m.movies?.poster_url && (
-                      <img
-                        src={m.movies.poster_url}
-                        alt={m.movies.title}
-                        className="w-9 h-13 rounded-md object-cover shrink-0"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-extrabold text-white truncate">
-                        {m.movies?.title}
-                      </p>
-                      <p className="font-mono text-[10px] text-purple-300">
-                        {m.movies?.release_year} · ★ {getDisplayScore(m)}
-                      </p>
-                    </div>
-                  </motion.button>
-                ))}
-              </div>
-            ) : (
-              <p className="font-mono text-xs text-zinc-500 py-6 text-center">
-                Sin títulos registrados en esta década todavía.
-              </p>
-            )}
-          </div>
-
-          <div className="pt-2 border-t border-white/10 flex items-center justify-between font-mono text-[10px] text-zinc-400">
-            <span className="inline-flex items-center gap-1">
-              <Clock className="w-3 h-3 text-purple-300" /> Clic en una obra para cargarla al radar
-            </span>
-            <span className="inline-flex items-center gap-1 text-purple-300">
-              <Award className="w-3 h-3" /> Top Score
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* MODAL PARA DUPLAS CINEMATOGRÁFICAS */}
-      {collabModal && (
-        <div
-          onClick={() => setCollabModal(null)}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[80vh] rounded-2xl bg-[#07080e] border border-white/15 shadow-2xl flex flex-col overflow-hidden"
-          >
-            <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
-              <div>
-                <p className="font-mono text-[10px] uppercase tracking-widest text-rose-400 font-bold">
-                  {collabModal.subtitle}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="flex items-center gap-3.5 p-3.5 rounded-xl bg-zinc-950 border border-amber-400/25">
+              {logA.movies?.poster_url && (
+                <img
+                  src={logA.movies.poster_url}
+                  alt={logA.movies.title}
+                  className="w-12 h-18 rounded-lg object-cover shrink-0"
+                />
+              )}
+              <div className="min-w-0">
+                <p className="font-mono text-[10px] text-amber-400 font-bold">
+                  ROLLO A · ★ {getTechnicalScore(logA)}
                 </p>
-                <h3 className="text-base font-black text-white">
-                  {collabModal.title} · {collabModal.items.length} películas
-                </h3>
+                <p className="font-bold text-sm text-white truncate">
+                  {logA.movies?.title}
+                </p>
+                <p className="font-mono text-[10px] text-zinc-400 truncate">
+                  {logA.movies?.director} · {logA.movies?.runtime || '?'} min
+                </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setCollabModal(null)}
-                className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-300 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
-            <div className="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {collabModal.items.map((item) => (
-                <div
-                  key={item.id}
-                  onClick={() => {
-                    onSelectLog(item.id);
-                    setCollabModal(null);
-                  }}
-                  className="flex items-center gap-3 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/10 p-2.5 cursor-pointer"
-                >
-                  {item.movies?.poster_url && (
-                    <img
-                      src={item.movies.poster_url}
-                      alt={item.movies.title}
-                      className="w-10 h-14 rounded-md object-cover shrink-0"
+
+            <div className="flex items-center gap-3.5 p-3.5 rounded-xl bg-zinc-950 border border-cyan-400/25">
+              {logB.movies?.poster_url && (
+                <img
+                  src={logB.movies.poster_url}
+                  alt={logB.movies.title}
+                  className="w-12 h-18 rounded-lg object-cover shrink-0"
+                />
+              )}
+              <div className="min-w-0">
+                <p className="font-mono text-[10px] text-cyan-400 font-bold">
+                  ROLLO B · ★ {getTechnicalScore(logB)}
+                </p>
+                <p className="font-bold text-sm text-white truncate">
+                  {logB.movies?.title}
+                </p>
+                <p className="font-mono text-[10px] text-zinc-400 truncate">
+                  {logB.movies?.director} · {logB.movies?.runtime || '?'} min
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {[
+              {
+                label: 'Fotografía',
+                a: logA.cinematography,
+                b: logB.cinematography,
+              },
+              { label: 'Guion', a: logA.screenplay, b: logB.screenplay },
+              { label: 'Sonido', a: logA.sound, b: logB.sound },
+              { label: 'Dirección', a: logA.direction, b: logB.direction },
+              { label: 'Ritmo', a: logA.pacing, b: logB.pacing },
+            ].map((row) => (
+              <div key={row.label} className="space-y-1">
+                <div className="flex items-center justify-between font-mono text-xs">
+                  <span
+                    className={`font-bold ${
+                      row.a >= row.b ? 'text-amber-300' : 'text-zinc-400'
+                    }`}
+                  >
+                    {row.a}/10
+                  </span>
+                  <span className="text-zinc-300">{row.label}</span>
+                  <span
+                    className={`font-bold ${
+                      row.b >= row.a ? 'text-cyan-300' : 'text-zinc-400'
+                    }`}
+                  >
+                    {row.b}/10
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="h-2 rounded-full bg-zinc-900 overflow-hidden flex justify-end">
+                    <div
+                      className="h-full bg-amber-400 rounded-full"
+                      style={{ width: `${row.a * 10}%` }}
                     />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-extrabold text-white truncate">
-                      {item.movies?.title}
-                    </p>
-                    <p className="font-mono text-[10px] text-cyan-300">
-                      {item.movies?.release_year} · ★ {getDisplayScore(item)}
-                    </p>
+                  </div>
+                  <div className="h-2 rounded-full bg-zinc-900 overflow-hidden">
+                    <div
+                      className="h-full bg-cyan-400 rounded-full"
+                      style={{ width: `${row.b * 10}%` }}
+                    />
                   </div>
                 </div>
-              ))}
-            </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
+
+      {/* FILA 3: Timeline / Scrubber por Eras */}
+      <div className="rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <History className="w-4 h-4 text-purple-400" />
+            <h3 className="font-bold text-sm text-white">
+              Timeline / Scrubber de Eras Cinematográficas
+            </h3>
+          </div>
+          <span className="font-mono text-[10px] text-zinc-400">
+            {eraFilteredLogs.length} rollos en selección
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              cinemaAudio.playSprocketTick();
+              setSelectedEra('ALL');
+            }}
+            className={`p-2.5 rounded-xl border text-left font-mono transition cursor-pointer ${
+              selectedEra === 'ALL'
+                ? 'bg-amber-400 text-zinc-950 border-amber-300 font-bold'
+                : 'bg-zinc-950 text-zinc-300 border-white/10 hover:border-white/25'
+            }`}
+          >
+            <p className="text-xs font-extrabold">Todas</p>
+            <p className="text-[10px] opacity-80">{logs.length} rollos</p>
+          </button>
+
+          {eraStats.map((era) => {
+            const active = selectedEra === era.id;
+            return (
+              <button
+                key={era.id}
+                type="button"
+                onClick={() => {
+                  cinemaAudio.playSprocketTick();
+                  setSelectedEra(era.id);
+                }}
+                className={`p-2.5 rounded-xl border text-left font-mono transition cursor-pointer ${
+                  active
+                    ? 'bg-cyan-400 text-zinc-950 border-cyan-300 font-bold'
+                    : 'bg-zinc-950 text-zinc-300 border-white/10 hover:border-white/25'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold">{era.label}</span>
+                  <span className="text-[10px]">
+                    {era.count > 0 ? `★${era.avg.toFixed(1)}` : '—'}
+                  </span>
+                </div>
+                <p className="text-[10px] opacity-80">{era.count} rollos</p>
+              </button>
+            );
+          })}
+        </div>
+
+        {selectedEra !== 'ALL' && eraFilteredLogs.length > 0 && (
+          <div className="flex items-center gap-2.5 overflow-x-auto pb-1 pt-1">
+            {eraFilteredLogs.slice(0, 12).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  cinemaAudio.playSprocketTick();
+                  onSelectLog(item.id);
+                }}
+                className={`flex items-center gap-2 px-3 py-2 rounded-xl border shrink-0 text-left transition cursor-pointer ${
+                  activeLog?.id === item.id
+                    ? 'bg-zinc-800 border-amber-400 text-white'
+                    : 'bg-zinc-950 border-white/10 text-zinc-300 hover:border-white/25'
+                }`}
+              >
+                <Film className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="font-mono text-[11px] truncate max-w-[160px]">
+                  {item.movies?.title} ({item.movies?.release_year})
+                </span>
+                <span className="font-mono text-[10px] text-amber-300 font-bold">
+                  {getTechnicalScore(item)}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Modal de Filmografía por Dupla */}
+      <AnimatePresence>
+        {activeDuoModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setActiveDuoModal(null)}
+            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg rounded-2xl bg-[#090a10] border border-white/15 p-6 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
+                <div>
+                  <span className="font-mono text-[10px] uppercase text-amber-400 flex items-center gap-1">
+                    <Sparkles className="w-3 h-3" /> {activeDuoModal.subtitle}
+                  </span>
+                  <h4 className="text-base font-extrabold text-white mt-0.5">
+                    {activeDuoModal.title} ({activeDuoModal.logs.length} películas)
+                  </h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveDuoModal(null)}
+                  className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+                {activeDuoModal.logs.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectLog(item.id);
+                      setActiveDuoModal(null);
+                    }}
+                    className="w-full flex items-center justify-between gap-3 p-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border border-white/10 text-left transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {item.movies?.poster_url && (
+                        <img
+                          src={item.movies.poster_url}
+                          alt={item.movies.title}
+                          className="w-9 h-13 rounded-lg object-cover shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">
+                          {item.movies?.title}
+                        </p>
+                        <p className="font-mono text-[10px] text-zinc-400">
+                          {item.movies?.release_year || 'S/F'} · {item.watched_at}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-amber-400/15 border border-amber-400/30 font-mono text-xs font-bold text-amber-300 shrink-0">
+                      {getTechnicalScore(item)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }
-
-const EditingSuiteLab = memo(EditingSuiteLabComponent);
-export default EditingSuiteLab;
