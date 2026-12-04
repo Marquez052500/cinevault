@@ -6,7 +6,6 @@ import { cinemaAudio } from '@/lib/cinemaAudio';
 import { WatchLogEntry, getTechnicalScore } from '@/types/vault';
 import {
   Radar,
-  Flame,
   Users,
   Columns2,
   X,
@@ -52,7 +51,7 @@ export default function EditingSuiteLab({
     });
   }, [logs, activeLog?.id]);
 
-  // 1. Promedios técnicos de toda la bóveda
+  // 1. Promedios técnicos de toda la bóveda para el radar
   const vaultAverages = useMemo(() => {
     if (logs.length === 0) {
       return {
@@ -91,49 +90,7 @@ export default function EditingSuiteLab({
     };
   }, [logs]);
 
-  // 2. Promedio por eje técnico y eje más destacado
-  const axisSummary = useMemo(() => {
-    const items = [
-      {
-        label: 'Fotografía',
-        avg: vaultAverages.cinematography,
-        barColor: 'bg-cyan-400',
-        textColor: 'text-cyan-300',
-      },
-      {
-        label: 'Guion',
-        avg: vaultAverages.screenplay,
-        barColor: 'bg-amber-400',
-        textColor: 'text-amber-300',
-      },
-      {
-        label: 'Sonido',
-        avg: vaultAverages.sound,
-        barColor: 'bg-rose-400',
-        textColor: 'text-rose-300',
-      },
-      {
-        label: 'Dirección',
-        avg: vaultAverages.direction,
-        barColor: 'bg-purple-400',
-        textColor: 'text-purple-300',
-      },
-      {
-        label: 'Ritmo',
-        avg: vaultAverages.pacing,
-        barColor: 'bg-emerald-400',
-        textColor: 'text-emerald-300',
-      },
-    ];
-
-    const topAxis = items.reduce((best, cur) =>
-      cur.avg > best.avg ? cur : best
-    );
-
-    return { items, topAxis };
-  }, [vaultAverages]);
-
-  // 3. Duplas Cinematográficas (Director + DoP y Director + Actor)
+  // 2. Duplas Cinematográficas (Director + DoP y Director + Actor)
   const topDuos = useMemo(() => {
     const dopMap = new Map<string, DuoPair>();
     const actorMap = new Map<string, DuoPair>();
@@ -189,7 +146,7 @@ export default function EditingSuiteLab({
       .slice(0, 6);
   }, [logs]);
 
-  // 4. Comparador Split-Screen A / B
+  // 3. Comparador Split-Screen A / B
   const logA = useMemo(
     () => logs.find((l) => l.id === compareAId) || activeLog,
     [logs, compareAId, activeLog]
@@ -199,7 +156,7 @@ export default function EditingSuiteLab({
     [logs, compareBId, activeLog]
   );
 
-  // 5. Intérpretes más recurrentes en la bóveda
+  // 4. Intérpretes más recurrentes en la bóveda
   const topCast = useMemo(() => {
     const actorMap = new Map<
       string,
@@ -240,7 +197,7 @@ export default function EditingSuiteLab({
 
   return (
     <section className="space-y-6">
-      {/* FILA 1: Radar Técnico vs Bóveda + Promedio por Eje + Duplas */}
+      {/* FILA 1: Radar Técnico vs Bóveda + Duplas Cinematográficas */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Radar SVG de 5 ejes con valores numéricos y escala */}
         <div className="lg:col-span-5 rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 flex flex-col justify-between">
@@ -444,46 +401,10 @@ export default function EditingSuiteLab({
           </div>
         </div>
 
-        {/* Columna derecha: Promedio por Eje Técnico + Duplas Cinematográficas */}
-        <div className="lg:col-span-7 space-y-6">
-          <div className="rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-3.5">
+        {/* Duplas Cinematográficas Recurrentes */}
+        <div className="lg:col-span-7 rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 flex flex-col justify-between space-y-4">
+          <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Flame className="w-4 h-4 text-amber-400" />
-                <h3 className="font-mono text-xs uppercase tracking-wider text-zinc-200 font-bold">
-                  Promedio por Eje Técnico ({logs.length} rollos)
-                </h3>
-              </div>
-              <span className="font-mono text-xs text-zinc-400">
-                Top:{' '}
-                <strong className={axisSummary.topAxis.textColor}>
-                  {axisSummary.topAxis.label}
-                </strong>
-              </span>
-            </div>
-
-            <div className="space-y-2.5">
-              {axisSummary.items.map((item) => (
-                <div key={item.label} className="space-y-1">
-                  <div className="flex items-center justify-between font-mono text-xs">
-                    <span className="text-zinc-200">{item.label}</span>
-                    <span className={`font-bold ${item.textColor}`}>
-                      {item.avg.toFixed(2)} / 10
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${item.barColor}`}
-                      style={{ width: `${Math.min(100, item.avg * 10)}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-3">
-            <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Users className="w-4 h-4 text-rose-400" />
                 <h3 className="font-bold text-sm text-white">
@@ -496,11 +417,11 @@ export default function EditingSuiteLab({
             </div>
 
             {topDuos.length === 0 ? (
-              <p className="font-mono text-xs text-zinc-500 py-4 text-center">
+              <p className="font-mono text-xs text-zinc-500 py-8 text-center">
                 Aún no hay duplas con 2 o más registros en la bóveda.
               </p>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {topDuos.map((duo) => (
                   <button
                     key={duo.key}
@@ -509,7 +430,7 @@ export default function EditingSuiteLab({
                       cinemaAudio.playSprocketTick();
                       setActiveDuoModal(duo);
                     }}
-                    className="flex items-center justify-between gap-3 p-3 rounded-xl bg-zinc-950/90 hover:bg-zinc-900 border border-white/10 hover:border-amber-400/40 text-left transition cursor-pointer"
+                    className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-zinc-950/90 hover:bg-zinc-900 border border-white/10 hover:border-amber-400/40 text-left transition cursor-pointer"
                   >
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-white truncate">
@@ -519,13 +440,18 @@ export default function EditingSuiteLab({
                         {duo.subtitle}
                       </p>
                     </div>
-                    <span className="px-2 py-1 rounded-lg bg-amber-400/15 border border-amber-400/30 font-mono text-[11px] font-extrabold text-amber-300 shrink-0">
+                    <span className="px-2.5 py-1 rounded-lg bg-amber-400/15 border border-amber-400/30 font-mono text-[11px] font-extrabold text-amber-300 shrink-0">
                       {duo.logs.length}x
                     </span>
                   </button>
                 ))}
               </div>
             )}
+          </div>
+
+          <div className="pt-3 border-t border-white/10 flex items-center justify-between font-mono text-[10px] text-zinc-400">
+            <span>Combinaciones de Dirección + DoP o Reparto</span>
+            <span>{topDuos.length} duplas destacadas</span>
           </div>
         </div>
       </div>
