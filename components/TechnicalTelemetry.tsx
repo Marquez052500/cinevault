@@ -24,6 +24,12 @@ interface TechnicalTelemetryProps {
   onOpenVault?: () => void;
 }
 
+interface ArchiveModalState {
+  eyebrow: string;
+  title: string;
+  items: WatchLogEntry[];
+}
+
 const AXIS_CONFIG = [
   {
     key: 'cinematography' as const,
@@ -61,7 +67,9 @@ function TechnicalTelemetryComponent({
   logs,
   onOpenVault,
 }: TechnicalTelemetryProps) {
-  const [selectedDecade, setSelectedDecade] = useState<string | null>(null);
+  const [archiveModal, setArchiveModal] = useState<ArchiveModalState | null>(
+    null
+  );
 
   const stats = useMemo(() => {
     if (logs.length === 0) return null;
@@ -105,6 +113,7 @@ function TechnicalTelemetryComponent({
         bestMovie: string;
         bestPoster: string | null;
         bestScore: number;
+        logs: WatchLogEntry[];
       }
     >();
     const dopMap = new Map<
@@ -123,7 +132,13 @@ function TechnicalTelemetryComponent({
     >();
     const actorGlobalMap = new Map<
       string,
-      { count: number; totalScore: number; movies: string[]; posters: (string | null)[] }
+      {
+        count: number;
+        totalScore: number;
+        movies: string[];
+        posters: (string | null)[];
+        logs: WatchLogEntry[];
+      }
     >();
     const decadeMap = new Map<string, number>();
     const releaseYearMap = new Map<number, number>();
@@ -170,6 +185,7 @@ function TechnicalTelemetryComponent({
           totalScore: 0,
           movies: [],
           posters: [],
+          logs: [],
         };
         const alreadyInGlobal = prevG.movies.includes(log.movies.title);
         actorGlobalMap.set(actor, {
@@ -178,6 +194,7 @@ function TechnicalTelemetryComponent({
           movies: alreadyInGlobal ? prevG.movies : [...prevG.movies, log.movies.title],
           posters:
             !alreadyInGlobal && poster ? [...prevG.posters, poster] : prevG.posters,
+          logs: [...prevG.logs, log],
         });
 
         if (isLatestMonth) {
@@ -206,6 +223,7 @@ function TechnicalTelemetryComponent({
           bestMovie: log.movies.title,
           bestPoster: poster,
           bestScore: score,
+          logs: [],
         };
         const isBetter = score >= prev.bestScore;
         directorMap.set(dir, {
@@ -214,6 +232,7 @@ function TechnicalTelemetryComponent({
           bestMovie: isBetter ? log.movies.title : prev.bestMovie,
           bestPoster: isBetter ? poster || prev.bestPoster : prev.bestPoster,
           bestScore: Math.max(prev.bestScore, score),
+          logs: [...prev.logs, log],
         });
       }
 
@@ -274,6 +293,7 @@ function TechnicalTelemetryComponent({
           avg: Number((val.totalScore / val.count).toFixed(2)),
           bestMovie: val.bestMovie,
           bestPoster: val.bestPoster,
+          logs: [...val.logs].sort((a, b) => getDisplayScore(b) - getDisplayScore(a)),
         }))
         .sort((a, b) => b.count - a.count || b.avg - a.avg)[0] || null;
 
@@ -285,6 +305,7 @@ function TechnicalTelemetryComponent({
           avg: Number((val.totalScore / val.count).toFixed(2)),
           movies: val.movies,
           posters: val.posters,
+          logs: [...val.logs].sort((a, b) => getDisplayScore(b) - getDisplayScore(a)),
         }))
         .sort((a, b) => b.count - a.count || b.avg - a.avg)[0] || null;
 
@@ -376,19 +397,24 @@ function TechnicalTelemetryComponent({
     };
   }, [logs]);
 
-  const decadeMovies = useMemo(() => {
-    if (!selectedDecade) return [];
-    const startYear = Number(selectedDecade.replace('s', ''));
-    if (Number.isNaN(startYear)) return [];
+  const openDecadeModal = (decade: string) => {
+    const startYear = Number(decade.replace('s', ''));
+    if (Number.isNaN(startYear)) return;
     const endYear = startYear + 9;
 
-    return logs
+    const items = logs
       .filter((item) => {
         const y = item.movies?.release_year;
         return typeof y === 'number' && y >= startYear && y <= endYear;
       })
       .sort((a, b) => getDisplayScore(b) - getDisplayScore(a));
-  }, [logs, selectedDecade]);
+
+    setArchiveModal({
+      eyebrow: 'ARCHIVO POR DÉCADA',
+      title: decade,
+      items,
+    });
+  };
 
   if (!stats) {
     return (
@@ -461,7 +487,15 @@ function TechnicalTelemetryComponent({
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.32, delay: 0.04 }}
           whileHover={{ y: -3 }}
-          className="relative overflow-hidden rounded-2xl bg-linear-to-br from-[#191309] via-[#09090d] to-[#06070b] border border-amber-400/35 hover:border-amber-400/75 p-5 shadow-[0_14px_34px_rgba(0,0,0,0.5)] transition-all"
+          onClick={() => {
+            if (!stats.mostWatchedDirector) return;
+            setArchiveModal({
+              eyebrow: 'PELÍCULAS DEL DIRECTOR MÁS VISTO',
+              title: stats.mostWatchedDirector.name,
+              items: stats.mostWatchedDirector.logs,
+            });
+          }}
+          className="group relative overflow-hidden rounded-2xl bg-linear-to-br from-[#191309] via-[#09090d] to-[#06070b] border border-amber-400/35 hover:border-amber-400/75 p-5 shadow-[0_14px_34px_rgba(0,0,0,0.5)] transition-all cursor-pointer"
         >
           <div className="flex items-start gap-3.5">
             {stats.mostWatchedDirector?.bestPoster ? (
@@ -479,9 +513,16 @@ function TechnicalTelemetryComponent({
             )}
 
             <div className="min-w-0 flex-1">
-              <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-amber-300 font-bold">
-                Director Más Visto
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-amber-300 font-bold">
+                  Director Más Visto
+                </p>
+                {stats.mostWatchedDirector && (
+                  <span className="font-mono text-[10px] text-amber-300 group-hover:translate-x-0.5 transition-transform shrink-0">
+                    VER ({stats.mostWatchedDirector.count}) ▸
+                  </span>
+                )}
+              </div>
               <p
                 title={stats.mostWatchedDirector?.name || ''}
                 className="text-lg font-black text-white mt-1 tracking-tight leading-snug line-clamp-2"
@@ -505,7 +546,15 @@ function TechnicalTelemetryComponent({
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.36, delay: 0.08 }}
           whileHover={{ y: -3 }}
-          className="relative overflow-hidden rounded-2xl bg-linear-to-br from-[#1a0b14] via-[#09090d] to-[#06070b] border border-rose-400/35 hover:border-rose-400/75 p-5 shadow-[0_14px_34px_rgba(0,0,0,0.5)] transition-all"
+          onClick={() => {
+            if (!stats.mostWatchedActor) return;
+            setArchiveModal({
+              eyebrow: 'PELÍCULAS DEL ACTOR MÁS VISTO',
+              title: stats.mostWatchedActor.name,
+              items: stats.mostWatchedActor.logs,
+            });
+          }}
+          className="group relative overflow-hidden rounded-2xl bg-linear-to-br from-[#1a0b14] via-[#09090d] to-[#06070b] border border-rose-400/35 hover:border-rose-400/75 p-5 shadow-[0_14px_34px_rgba(0,0,0,0.5)] transition-all cursor-pointer"
         >
           <div className="flex items-start gap-3.5">
             {stats.mostWatchedActor?.posters?.[0] ? (
@@ -523,9 +572,16 @@ function TechnicalTelemetryComponent({
             )}
 
             <div className="min-w-0 flex-1">
-              <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-rose-300 font-bold">
-                Actor Más Visto
-              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-rose-300 font-bold">
+                  Actor Más Visto
+                </p>
+                {stats.mostWatchedActor && (
+                  <span className="font-mono text-[10px] text-rose-300 group-hover:translate-x-0.5 transition-transform shrink-0">
+                    VER ({stats.mostWatchedActor.count}) ▸
+                  </span>
+                )}
+              </div>
               <p
                 title={stats.mostWatchedActor?.name || ''}
                 className="text-lg font-black text-white mt-1 tracking-tight leading-snug line-clamp-2"
@@ -871,7 +927,7 @@ function TechnicalTelemetryComponent({
                     <button
                       key={d.decade}
                       type="button"
-                      onClick={() => setSelectedDecade(d.decade)}
+                      onClick={() => openDecadeModal(d.decade)}
                       title={`Ver las ${d.count} películas de ${d.decade}`}
                       className="rounded-lg bg-white/[0.025] hover:bg-amber-400/12 border border-white/8 hover:border-amber-400/50 p-2 flex flex-col items-center justify-between h-20 transition cursor-pointer"
                     >
@@ -918,10 +974,10 @@ function TechnicalTelemetryComponent({
         </div>
       </div>
 
-      {/* MODAL DE PELÍCULAS POR DÉCADA */}
-      {selectedDecade && (
+      {/* MODAL UNIFICADO: DÉCADA / DIRECTOR MÁS VISTO / ACTOR MÁS VISTO */}
+      {archiveModal && (
         <div
-          onClick={() => setSelectedDecade(null)}
+          onClick={() => setArchiveModal(null)}
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <div
@@ -931,16 +987,16 @@ function TechnicalTelemetryComponent({
             <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-widest text-amber-400 font-bold">
-                  ARCHIVO POR DÉCADA
+                  {archiveModal.eyebrow}
                 </p>
                 <h3 className="text-lg font-black text-white tracking-tight tabular-nums">
-                  {selectedDecade} · {decadeMovies.length}{' '}
-                  {decadeMovies.length === 1 ? 'película' : 'películas'}
+                  {archiveModal.title} · {archiveModal.items.length}{' '}
+                  {archiveModal.items.length === 1 ? 'película' : 'películas'}
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedDecade(null)}
+                onClick={() => setArchiveModal(null)}
                 className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-300 hover:text-white transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -948,7 +1004,7 @@ function TechnicalTelemetryComponent({
             </div>
 
             <div className="p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {decadeMovies.map((item) => (
+              {archiveModal.items.map((item) => (
                 <div
                   key={item.id}
                   className="flex items-center gap-3 rounded-xl bg-white/[0.025] border border-white/10 p-2.5"
