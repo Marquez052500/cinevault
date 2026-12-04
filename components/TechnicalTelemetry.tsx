@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { WatchLogEntry, getDisplayScore } from '@/types/vault';
 import {
@@ -193,38 +193,54 @@ function formatMinutesLabel(mins: number): string {
   return rem > 0 ? `${h}h ${rem}m` : `${h}h`;
 }
 
+function getInitials(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0] || '')
+    .join('')
+    .toUpperCase();
+}
+
 const AXIS_CONFIG = [
   {
     key: 'cinematography' as const,
     label: 'Fotografía',
-    barClass: 'bg-cyan-400',
+    barClass: 'bg-cyan-400/85',
     textClass: 'text-cyan-300',
   },
   {
     key: 'screenplay' as const,
     label: 'Guion',
-    barClass: 'bg-amber-400',
+    barClass: 'bg-amber-400/85',
     textClass: 'text-amber-300',
   },
   {
     key: 'sound' as const,
     label: 'Sonido',
-    barClass: 'bg-rose-400',
-    textClass: 'text-rose-300',
+    barClass: 'bg-zinc-300/80',
+    textClass: 'text-zinc-200',
   },
   {
     key: 'direction' as const,
     label: 'Dirección',
-    barClass: 'bg-violet-400',
-    textClass: 'text-violet-300',
+    barClass: 'bg-sky-400/80',
+    textClass: 'text-sky-300',
   },
   {
     key: 'pacing' as const,
     label: 'Ritmo',
-    barClass: 'bg-emerald-400',
+    barClass: 'bg-emerald-400/80',
     textClass: 'text-emerald-300',
   },
 ];
+
+const PANEL_SURFACE =
+  'rounded-xl bg-[#090a0f] border border-white/10 border-t-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_12px_32px_rgba(0,0,0,0.55)]';
+
+const TOP_CARD_SURFACE =
+  'relative h-full overflow-hidden rounded-xl bg-[#090a0f] border border-white/10 border-t-white/15 group-hover:border-white/25 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_28px_rgba(0,0,0,0.6)] transition-colors flex flex-col justify-between';
 
 function TechnicalTelemetryComponent({
   logs,
@@ -234,6 +250,9 @@ function TechnicalTelemetryComponent({
     null
   );
   const [castFilter, setCastFilter] = useState<CastFilter>('ALL');
+  const [actorPortraits, setActorPortraits] = useState<Record<string, string>>(
+    {}
+  );
 
   const stats = useMemo(() => {
     if (logs.length === 0) return null;
@@ -607,6 +626,48 @@ function TechnicalTelemetryComponent({
     };
   }, [logs, castFilter]);
 
+  useEffect(() => {
+    const candidates = [
+      ...(stats?.topActors.map((a) => a.name) || []),
+      ...(stats?.featuredCastPerson ? [stats.featuredCastPerson.name] : []),
+    ];
+    const uniqueMissing = Array.from(new Set(candidates)).filter(
+      (name) => name && !(name in actorPortraits)
+    );
+    if (uniqueMissing.length === 0) return;
+
+    let cancelled = false;
+
+    const fetchPortraits = async () => {
+      const next: Record<string, string> = {};
+      await Promise.all(
+        uniqueMissing.map(async (name) => {
+          try {
+            const res = await fetch(
+              `/api/actor-avatar?name=${encodeURIComponent(name)}`
+            );
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data?.avatarUrl) {
+              next[name] = data.avatarUrl;
+            }
+          } catch {
+            // Mantiene el fallback con iniciales
+          }
+        })
+      );
+
+      if (!cancelled && Object.keys(next).length > 0) {
+        setActorPortraits((prev) => ({ ...prev, ...next }));
+      }
+    };
+
+    fetchPortraits();
+    return () => {
+      cancelled = true;
+    };
+  }, [stats?.topActors, stats?.featuredCastPerson, actorPortraits]);
+
   const openDecadeModal = (decade: string) => {
     const startYear = Number(decade.replace('s', ''));
     if (Number.isNaN(startYear)) return;
@@ -628,8 +689,8 @@ function TechnicalTelemetryComponent({
 
   if (!stats) {
     return (
-      <div className="rounded-3xl border border-amber-400/20 bg-[#07080d]/90 p-10 text-center">
-        <Activity className="w-8 h-8 text-amber-400 mx-auto mb-3 animate-pulse" />
+      <div className={`${PANEL_SURFACE} p-10 text-center`}>
+        <Activity className="w-7 h-7 text-amber-400 mx-auto mb-3" />
         <p className="font-mono text-xs uppercase tracking-widest text-zinc-400">
           Sin rollos cargados · Registra tu primera película para encender la cabina de telemetría
         </p>
@@ -651,56 +712,65 @@ function TechnicalTelemetryComponent({
       ? 'PELÍCULAS DEL ACTOR MÁS VISTO'
       : 'PELÍCULAS DEL INTÉRPRETE MÁS VISTO';
 
+  const featuredActorImage = stats.featuredCastPerson
+    ? actorPortraits[stats.featuredCastPerson.name] ||
+      stats.featuredCastPerson.posters?.[0] ||
+      null
+    : null;
+
   return (
     <section className="space-y-6">
-      {/* FILA 1: 4 TARJETAS PRINCIPALES — DISEÑO CABINA EXTREMA */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
+      {/* FILA 1: 4 TARJETAS PRINCIPALES — ESTÉTICA MONITOR DE REFERENCIA */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
         {/* 1. BÓVEDA ACTIVA */}
-        <div className="group relative">
-          <div className="pointer-events-none absolute -inset-1 rounded-[26px] bg-linear-to-r from-cyan-400/35 via-sky-500/20 to-indigo-500/35 opacity-60 blur-lg group-hover:opacity-100 transition duration-500" />
+        <div className="group">
           <motion.div
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.28 }}
-            whileHover={{ y: -4, scale: 1.01 }}
+            transition={{ duration: 0.22 }}
+            whileHover={{ y: -2 }}
             onClick={onOpenVault}
-            className="relative h-full overflow-hidden rounded-3xl bg-[radial-gradient(circle_at_top_right,rgba(34,211,238,0.18),transparent_55%),linear-gradient(155deg,#091221_0%,#06080f_55%,#040509_100%)] border border-cyan-400/45 group-hover:border-cyan-300 p-5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] transition-all cursor-pointer flex flex-col justify-between"
+            className={`${TOP_CARD_SURFACE} cursor-pointer`}
           >
-            <span className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t-2 border-l-2 border-cyan-300/60 group-hover:border-cyan-200 transition-colors" />
-            <span className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t-2 border-r-2 border-cyan-300/60 group-hover:border-cyan-200 transition-colors" />
-            <span className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b-2 border-l-2 border-cyan-300/60 group-hover:border-cyan-200 transition-colors" />
-            <span className="pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b-2 border-r-2 border-cyan-300/60 group-hover:border-cyan-200 transition-colors" />
+            <span className="pointer-events-none absolute top-2 left-2 w-2.5 h-2.5 border-t border-l border-white/20 group-hover:border-cyan-400/60 transition-colors" />
+            <span className="pointer-events-none absolute top-2 right-2 w-2.5 h-2.5 border-t border-r border-white/20 group-hover:border-cyan-400/60 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2 left-2 w-2.5 h-2.5 border-b border-l border-white/20 group-hover:border-cyan-400/60 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2 right-2 w-2.5 h-2.5 border-b border-r border-white/20 group-hover:border-cyan-400/60 transition-colors" />
 
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-cyan-300 font-black">
-                    <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_10px_#22d3ee]" />
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-400 font-bold">
+                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
                     Bóveda Activa
                   </span>
-                  <span className="font-mono text-[10px] font-bold text-cyan-200 bg-cyan-400/15 border border-cyan-300/35 px-2 py-0.5 rounded-full group-hover:bg-cyan-300 group-hover:text-zinc-950 transition-colors">
-                    VER TODAS ▸
+                  <span className="font-mono text-[10px] font-semibold text-zinc-300 bg-white/[0.04] border border-white/10 px-2 py-0.5 rounded-md group-hover:border-cyan-400/40 group-hover:text-cyan-300 transition-colors">
+                    VER TODAS
                   </span>
                 </div>
 
-                <p className="text-4xl font-black text-white mt-2 tracking-tight tabular-nums leading-none drop-shadow-[0_0_18px_rgba(34,211,238,0.28)]">
+                <p className="text-4xl font-bold text-white mt-2.5 tracking-tight tabular-nums leading-none">
                   {stats.totalMovies}
                 </p>
 
-                <p className="font-mono text-xs text-zinc-300 mt-2.5 tabular-nums">
-                  <span className="text-cyan-300 font-black">{stats.totalHours}h</span>{' '}
-                  totales · Prom. TMDB{' '}
-                  <span className="text-white font-extrabold">{stats.globalAvg}/10</span>
+                <p className="font-mono text-xs text-zinc-400 mt-2.5 tabular-nums">
+                  <span className="text-cyan-300 font-semibold">
+                    {stats.totalHours}h
+                  </span>{' '}
+                  totales · Prom.{' '}
+                  <span className="text-zinc-200 font-semibold">
+                    {stats.globalAvg}/10
+                  </span>
                 </p>
               </div>
 
-              <div className="p-3 rounded-2xl bg-cyan-400/15 border border-cyan-300/40 text-cyan-200 shadow-[0_0_20px_rgba(34,211,238,0.22)] shrink-0">
+              <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 text-cyan-300 shrink-0">
                 <Film className="w-5 h-5" />
               </div>
             </div>
 
             {stats.featuredPosters.length > 0 && (
-              <div className="mt-4 pt-3 border-t border-cyan-400/15 flex items-center gap-1.5">
+              <div className="mt-4 pt-3 border-t border-white/8 flex items-center gap-1.5">
                 {stats.featuredPosters.map((url, idx) => (
                   <img
                     key={`${url}-${idx}`}
@@ -708,11 +778,11 @@ function TechnicalTelemetryComponent({
                     alt=""
                     loading="lazy"
                     decoding="async"
-                    className="w-8 h-11 rounded-md object-cover border border-cyan-300/25 group-hover:border-cyan-300/70 transition-all shrink-0 shadow-sm"
+                    className="w-7 h-10 rounded-sm object-cover border border-white/10 shrink-0"
                   />
                 ))}
-                <span className="ml-auto font-mono text-[10px] uppercase tracking-wider text-cyan-300/80 font-bold">
-                  ● Live Vault
+                <span className="ml-auto font-mono text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
+                  Archivo
                 </span>
               </div>
             )}
@@ -720,13 +790,12 @@ function TechnicalTelemetryComponent({
         </div>
 
         {/* 2. DIRECTOR MÁS VISTO */}
-        <div className="group relative">
-          <div className="pointer-events-none absolute -inset-1 rounded-[26px] bg-linear-to-r from-amber-400/40 via-orange-500/25 to-yellow-300/35 opacity-60 blur-lg group-hover:opacity-100 transition duration-500" />
+        <div className="group">
           <motion.div
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.32, delay: 0.04 }}
-            whileHover={{ y: -4, scale: 1.01 }}
+            transition={{ duration: 0.25, delay: 0.03 }}
+            whileHover={{ y: -2 }}
             onClick={() => {
               if (!stats.mostWatchedDirector) return;
               setArchiveModal({
@@ -735,12 +804,12 @@ function TechnicalTelemetryComponent({
                 items: stats.mostWatchedDirector.logs,
               });
             }}
-            className="relative h-full overflow-hidden rounded-3xl bg-[radial-gradient(circle_at_top_right,rgba(251,191,36,0.2),transparent_55%),linear-gradient(155deg,#1b1206_0%,#09080c_55%,#040509_100%)] border border-amber-400/45 group-hover:border-amber-300 p-5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] transition-all cursor-pointer flex flex-col justify-between"
+            className={`${TOP_CARD_SURFACE} cursor-pointer`}
           >
-            <span className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t-2 border-l-2 border-amber-300/60 group-hover:border-amber-200 transition-colors" />
-            <span className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t-2 border-r-2 border-amber-300/60 group-hover:border-amber-200 transition-colors" />
-            <span className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b-2 border-l-2 border-amber-300/60 group-hover:border-amber-200 transition-colors" />
-            <span className="pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b-2 border-r-2 border-amber-300/60 group-hover:border-amber-200 transition-colors" />
+            <span className="pointer-events-none absolute top-2 left-2 w-2.5 h-2.5 border-t border-l border-white/20 group-hover:border-amber-400/60 transition-colors" />
+            <span className="pointer-events-none absolute top-2 right-2 w-2.5 h-2.5 border-t border-r border-white/20 group-hover:border-amber-400/60 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2 left-2 w-2.5 h-2.5 border-b border-l border-white/20 group-hover:border-amber-400/60 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2 right-2 w-2.5 h-2.5 border-b border-r border-white/20 group-hover:border-amber-400/60 transition-colors" />
 
             <div className="flex items-start gap-3.5">
               {stats.mostWatchedDirector?.bestPoster ? (
@@ -750,38 +819,38 @@ function TechnicalTelemetryComponent({
                     alt={stats.mostWatchedDirector.bestMovie}
                     loading="lazy"
                     decoding="async"
-                    className="w-16 h-24 rounded-xl object-cover border border-amber-300/50 group-hover:scale-105 transition-transform duration-300 shadow-[0_0_24px_rgba(251,191,36,0.25)]"
+                    className="w-15 h-22 rounded-lg object-cover border border-white/12"
                   />
-                  <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded-md bg-amber-400 text-zinc-950 font-mono text-[9px] font-black shadow">
+                  <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded bg-zinc-900 border border-amber-400/40 text-amber-300 font-mono text-[9px] font-bold tabular-nums">
                     {stats.mostWatchedDirector.count}x
                   </span>
                 </div>
               ) : (
-                <div className="p-3 rounded-2xl bg-amber-400/15 border border-amber-300/40 text-amber-300 shrink-0">
+                <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 text-amber-300 shrink-0">
                   <Clapperboard className="w-5 h-5" />
                 </div>
               )}
 
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-amber-300 font-black truncate">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-400 font-bold truncate">
                     Director Top
                   </span>
                   {stats.mostWatchedDirector && (
-                    <span className="font-mono text-[10px] font-bold text-amber-200 bg-amber-400/15 border border-amber-300/35 px-2 py-0.5 rounded-full group-hover:bg-amber-300 group-hover:text-zinc-950 transition-colors shrink-0">
-                      VER ({stats.mostWatchedDirector.count}) ▸
+                    <span className="font-mono text-[10px] font-semibold text-zinc-300 bg-white/[0.04] border border-white/10 px-2 py-0.5 rounded-md group-hover:border-amber-400/40 group-hover:text-amber-300 transition-colors shrink-0 tabular-nums">
+                      ({stats.mostWatchedDirector.count})
                     </span>
                   )}
                 </div>
 
                 <p
                   title={stats.mostWatchedDirector?.name || ''}
-                  className="text-lg font-black text-white mt-1 tracking-tight leading-snug line-clamp-2 drop-shadow-[0_0_14px_rgba(251,191,36,0.2)]"
+                  className="text-base font-bold text-white mt-1 tracking-tight leading-snug line-clamp-2"
                 >
                   {stats.mostWatchedDirector?.name || 'Pendiente'}
                 </p>
 
-                <p className="font-mono text-xs text-amber-300 font-extrabold mt-1 tabular-nums">
+                <p className="font-mono text-xs text-amber-300 font-semibold mt-1 tabular-nums">
                   {stats.mostWatchedDirector
                     ? `${stats.mostWatchedDirector.count} obras · ★ ${stats.mostWatchedDirector.avg}`
                     : 'Registra más obras'}
@@ -796,13 +865,12 @@ function TechnicalTelemetryComponent({
         </div>
 
         {/* 3. INTÉRPRETE / ACTRIZ / ACTOR */}
-        <div className="group relative">
-          <div className="pointer-events-none absolute -inset-1 rounded-[26px] bg-linear-to-r from-rose-500/40 via-fuchsia-500/25 to-pink-400/35 opacity-60 blur-lg group-hover:opacity-100 transition duration-500" />
+        <div className="group">
           <motion.div
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.36, delay: 0.08 }}
-            whileHover={{ y: -4, scale: 1.01 }}
+            transition={{ duration: 0.28, delay: 0.06 }}
+            whileHover={{ y: -2 }}
             onClick={() => {
               if (!stats.featuredCastPerson) return;
               setArchiveModal({
@@ -811,40 +879,46 @@ function TechnicalTelemetryComponent({
                 items: stats.featuredCastPerson.logs,
               });
             }}
-            className="relative h-full overflow-hidden rounded-3xl bg-[radial-gradient(circle_at_top_right,rgba(244,63,94,0.22),transparent_55%),linear-gradient(155deg,#1d0816_0%,#09080d_55%,#040509_100%)] border border-rose-400/45 group-hover:border-rose-300 p-5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] transition-all cursor-pointer flex flex-col justify-between"
+            className={`${TOP_CARD_SURFACE} cursor-pointer`}
           >
-            <span className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t-2 border-l-2 border-rose-300/60 group-hover:border-rose-200 transition-colors" />
-            <span className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t-2 border-r-2 border-rose-300/60 group-hover:border-rose-200 transition-colors" />
-            <span className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b-2 border-l-2 border-rose-300/60 group-hover:border-rose-200 transition-colors" />
-            <span className="pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b-2 border-r-2 border-rose-300/60 group-hover:border-rose-200 transition-colors" />
+            <span className="pointer-events-none absolute top-2 left-2 w-2.5 h-2.5 border-t border-l border-white/20 group-hover:border-amber-400/60 transition-colors" />
+            <span className="pointer-events-none absolute top-2 right-2 w-2.5 h-2.5 border-t border-r border-white/20 group-hover:border-amber-400/60 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2 left-2 w-2.5 h-2.5 border-b border-l border-white/20 group-hover:border-amber-400/60 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2 right-2 w-2.5 h-2.5 border-b border-r border-white/20 group-hover:border-amber-400/60 transition-colors" />
 
             <div className="flex items-start gap-3.5">
-              {stats.featuredCastPerson?.posters?.[0] ? (
+              {featuredActorImage ? (
                 <div className="relative shrink-0">
                   <img
-                    src={stats.featuredCastPerson.posters[0]!}
-                    alt={stats.featuredCastPerson.name}
+                    src={featuredActorImage}
+                    alt={stats.featuredCastPerson?.name || 'Intérprete'}
                     loading="lazy"
                     decoding="async"
-                    className="w-16 h-24 rounded-xl object-cover border border-rose-300/50 group-hover:scale-105 transition-transform duration-300 shadow-[0_0_24px_rgba(244,63,94,0.28)]"
+                    className="w-15 h-22 rounded-lg object-cover object-top border border-white/12"
                   />
-                  <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded-md bg-rose-400 text-zinc-950 font-mono text-[9px] font-black shadow">
-                    {stats.featuredCastPerson.count}x
-                  </span>
+                  {stats.featuredCastPerson && (
+                    <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded bg-zinc-900 border border-amber-400/40 text-amber-300 font-mono text-[9px] font-bold tabular-nums">
+                      {stats.featuredCastPerson.count}x
+                    </span>
+                  )}
                 </div>
               ) : (
-                <div className="p-3 rounded-2xl bg-rose-400/15 border border-rose-300/40 text-rose-300 shrink-0">
-                  <UserCheck className="w-5 h-5" />
+                <div className="w-15 h-22 rounded-lg bg-white/[0.04] border border-white/10 text-zinc-200 flex items-center justify-center font-mono text-sm font-bold shrink-0">
+                  {stats.featuredCastPerson ? (
+                    getInitials(stats.featuredCastPerson.name)
+                  ) : (
+                    <UserCheck className="w-5 h-5" />
+                  )}
                 </div>
               )}
 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center justify-between gap-1">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-rose-300 font-black">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-zinc-400 font-bold">
                     {castTitleLabel}
                   </span>
                   <div
-                    className="flex items-center gap-0.5 bg-black/50 p-0.5 rounded-lg border border-rose-400/25"
+                    className="flex items-center gap-0.5 bg-black/60 p-0.5 rounded-md border border-white/10"
                     onClick={(e) => e.stopPropagation()}
                   >
                     {[
@@ -856,10 +930,10 @@ function TechnicalTelemetryComponent({
                         key={tab.id}
                         type="button"
                         onClick={() => setCastFilter(tab.id as CastFilter)}
-                        className={`px-1.5 py-0.5 rounded-md font-mono text-[9px] font-black transition cursor-pointer ${
+                        className={`px-1.5 py-0.5 rounded font-mono text-[9px] font-semibold transition cursor-pointer ${
                           castFilter === tab.id
-                            ? 'bg-rose-400 text-zinc-950 shadow-[0_0_10px_rgba(251,113,133,0.6)]'
-                            : 'text-zinc-400 hover:text-white'
+                            ? 'bg-zinc-800 text-amber-300 border border-white/10'
+                            : 'text-zinc-400 hover:text-zinc-200'
                         }`}
                       >
                         {tab.label}
@@ -870,20 +944,20 @@ function TechnicalTelemetryComponent({
 
                 <p
                   title={stats.featuredCastPerson?.name || ''}
-                  className="text-lg font-black text-white mt-1 tracking-tight leading-snug line-clamp-2 drop-shadow-[0_0_14px_rgba(244,63,94,0.22)]"
+                  className="text-base font-bold text-white mt-1 tracking-tight leading-snug line-clamp-2"
                 >
                   {stats.featuredCastPerson?.name || 'Sin coincidencias'}
                 </p>
 
-                <p className="font-mono text-xs text-rose-300 font-extrabold mt-1 tabular-nums">
+                <p className="font-mono text-xs text-amber-300 font-semibold mt-1 tabular-nums">
                   {stats.featuredCastPerson
                     ? `${stats.featuredCastPerson.count} películas · ★ ${stats.featuredCastPerson.avg}`
                     : 'Agrega más títulos'}
                 </p>
 
-                <p className="font-mono text-[11px] text-zinc-300 truncate mt-0.5">
+                <p className="font-mono text-[11px] text-zinc-400 truncate mt-0.5">
                   {stats.featuredCastPerson
-                    ? `${stats.featuredCastPerson.movies?.[0] || ''} · VER (${stats.featuredCastPerson.count}) ▸`
+                    ? stats.featuredCastPerson.movies?.[0] || ''
                     : ''}
                 </p>
               </div>
@@ -892,59 +966,58 @@ function TechnicalTelemetryComponent({
         </div>
 
         {/* 4. GÉNERO DOMINANTE */}
-        <div className="group relative">
-          <div className="pointer-events-none absolute -inset-1 rounded-[26px] bg-linear-to-r from-emerald-400/35 via-teal-400/20 to-lime-400/30 opacity-60 blur-lg group-hover:opacity-100 transition duration-500" />
+        <div className="group">
           <motion.div
-            initial={{ opacity: 0, y: 14 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.12 }}
-            whileHover={{ y: -4, scale: 1.01 }}
-            className="relative h-full overflow-hidden rounded-3xl bg-[radial-gradient(circle_at_top_right,rgba(52,211,153,0.18),transparent_55%),linear-gradient(155deg,#071b15_0%,#06090e_55%,#040509_100%)] border border-emerald-400/45 group-hover:border-emerald-300 p-5 shadow-[0_20px_50px_rgba(0,0,0,0.75)] transition-all flex flex-col justify-between"
+            transition={{ duration: 0.31, delay: 0.09 }}
+            whileHover={{ y: -2 }}
+            className={TOP_CARD_SURFACE}
           >
-            <span className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t-2 border-l-2 border-emerald-300/60 group-hover:border-emerald-200 transition-colors" />
-            <span className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t-2 border-r-2 border-emerald-300/60 group-hover:border-emerald-200 transition-colors" />
-            <span className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b-2 border-l-2 border-emerald-300/60 group-hover:border-emerald-200 transition-colors" />
-            <span className="pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b-2 border-r-2 border-emerald-300/60 group-hover:border-emerald-200 transition-colors" />
+            <span className="pointer-events-none absolute top-2 left-2 w-2.5 h-2.5 border-t border-l border-white/20 group-hover:border-cyan-400/60 transition-colors" />
+            <span className="pointer-events-none absolute top-2 right-2 w-2.5 h-2.5 border-t border-r border-white/20 group-hover:border-cyan-400/60 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2 left-2 w-2.5 h-2.5 border-b border-l border-white/20 group-hover:border-cyan-400/60 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2 right-2 w-2.5 h-2.5 border-b border-r border-white/20 group-hover:border-cyan-400/60 transition-colors" />
 
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-emerald-300 font-black">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]" />
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-400 font-bold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
                   Género Dominante
                 </span>
 
-                <p className="text-2xl font-black text-white mt-1.5 tracking-tight leading-snug truncate drop-shadow-[0_0_14px_rgba(52,211,153,0.22)]">
+                <p className="text-xl font-bold text-white mt-1.5 tracking-tight leading-snug truncate">
                   {stats.favoriteGenre?.name || 'Sin etiquetas'}
                 </p>
 
-                <p className="font-mono text-xs text-zinc-300 mt-2 tabular-nums">
-                  <span className="text-emerald-300 font-black">
+                <p className="font-mono text-xs text-zinc-400 mt-2 tabular-nums">
+                  <span className="text-amber-300 font-semibold">
                     {stats.favoriteGenre?.pct ?? 0}%
                   </span>{' '}
                   del archivo · ★ {stats.favoriteGenre?.avg ?? '—'}
                 </p>
 
-                <p className="font-mono text-[11px] text-zinc-400 mt-1 tabular-nums">
+                <p className="font-mono text-[11px] text-zinc-500 mt-1 tabular-nums">
                   {stats.favoriteGenre?.count ?? 0} títulos etiquetados
                 </p>
               </div>
 
-              <div className="p-3 rounded-2xl bg-emerald-400/15 border border-emerald-300/40 text-emerald-200 shadow-[0_0_20px_rgba(52,211,153,0.22)] shrink-0">
+              <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 text-amber-300 shrink-0">
                 <Tags className="w-5 h-5" />
               </div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-emerald-400/15 space-y-1.5">
+            <div className="mt-4 pt-3 border-t border-white/8 space-y-1.5">
               <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-linear-to-r from-emerald-400 via-teal-300 to-lime-300"
+                  className="h-full rounded-full bg-amber-400/85"
                   style={{
                     width: `${Math.min(100, stats.favoriteGenre?.pct ?? 0)}%`,
                   }}
                 />
               </div>
-              <div className="flex justify-between font-mono text-[9px] uppercase tracking-wider text-emerald-300/80 font-bold">
-                <span>Participación en bóveda</span>
+              <div className="flex justify-between font-mono text-[9px] uppercase tracking-wider text-zinc-500 font-semibold tabular-nums">
+                <span>Participación</span>
                 <span>{stats.favoriteGenre?.pct ?? 0}%</span>
               </div>
             </div>
@@ -953,90 +1026,90 @@ function TechnicalTelemetryComponent({
       </div>
 
       {/* FILA 2: CUADRÍCULA 2x2 DE DURACIÓN + RANKINGS + GÉNEROS, PAÍSES Y DÉCADAS */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Columna Izquierda: Cuadrícula 2x2 (Más Larga, Más Corta, Promedio, Rewatch) + Ejes Técnicos + Años */}
-        <div className="lg:col-span-4 rounded-2xl bg-[#07080d] border border-white/12 p-6 flex flex-col justify-between shadow-[0_14px_36px_rgba(0,0,0,0.55)] space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Columna Izquierda: Cuadrícula 2x2 + Ejes Técnicos + Años */}
+        <div className={`${PANEL_SURFACE} lg:col-span-4 p-5 flex flex-col justify-between space-y-5`}>
           <div className="space-y-5">
             <div className="flex items-center justify-between">
-              <h3 className="font-extrabold text-base text-white tracking-tight flex items-center gap-2">
+              <h3 className="font-bold text-sm text-white tracking-tight flex items-center gap-2">
                 <Layers className="w-4 h-4 text-cyan-400" />
                 Radiografía de los {stats.totalMovies} Rollos
               </h3>
-              <span className="font-mono text-[10px] text-cyan-300 font-bold tabular-nums">
+              <span className="font-mono text-[10px] text-cyan-300 font-semibold tabular-nums">
                 {stats.totalHours}h
               </span>
             </div>
 
-            {/* CUADRÍCULA 2x2: MÁS LARGA / MÁS CORTA / DURACIÓN PROM. / REWATCH */}
-            <div className="grid grid-cols-2 gap-3">
+            {/* CUADRÍCULA 2x2 */}
+            <div className="grid grid-cols-2 gap-2.5">
               {/* 1. Película más larga */}
-              <div className="rounded-xl bg-amber-400/[0.06] border border-amber-400/25 p-3 flex flex-col justify-between min-h-[104px]">
-                <p className="font-mono text-[9px] uppercase tracking-wider text-amber-300 font-black flex items-center gap-1">
+              <div className="rounded-lg bg-white/[0.025] border border-white/8 p-3 flex flex-col justify-between min-h-[100px]">
+                <p className="font-mono text-[9px] uppercase tracking-wider text-amber-300 font-bold flex items-center gap-1">
                   <Hourglass className="w-3 h-3 shrink-0" /> Más Larga
                 </p>
                 {stats.longestMovie ? (
                   <>
                     <p
                       title={`${stats.longestMovie.movies?.title} (${stats.longestMovie.runtimeMinutes} min)`}
-                      className="text-xs font-black text-white line-clamp-2 mt-1 leading-snug"
+                      className="text-xs font-bold text-white line-clamp-2 mt-1 leading-snug"
                     >
                       {stats.longestMovie.movies?.title}
                     </p>
-                    <p className="font-mono text-[11px] font-extrabold text-amber-300 mt-1 tabular-nums">
+                    <p className="font-mono text-[11px] font-semibold text-amber-300 mt-1 tabular-nums">
                       {stats.longestMovie.runtimeMinutes} min (
                       {formatMinutesLabel(stats.longestMovie.runtimeMinutes)})
                     </p>
                   </>
                 ) : (
-                  <p className="font-mono text-xs text-zinc-400 mt-2">Sin datos</p>
+                  <p className="font-mono text-xs text-zinc-500 mt-2">Sin datos</p>
                 )}
               </div>
 
               {/* 2. Película más corta */}
-              <div className="rounded-xl bg-cyan-400/[0.06] border border-cyan-400/25 p-3 flex flex-col justify-between min-h-[104px]">
-                <p className="font-mono text-[9px] uppercase tracking-wider text-cyan-300 font-black flex items-center gap-1">
+              <div className="rounded-lg bg-white/[0.025] border border-white/8 p-3 flex flex-col justify-between min-h-[100px]">
+                <p className="font-mono text-[9px] uppercase tracking-wider text-cyan-300 font-bold flex items-center gap-1">
                   <Sparkles className="w-3 h-3 shrink-0" /> Más Corta
                 </p>
                 {stats.shortestMovie ? (
                   <>
                     <p
                       title={`${stats.shortestMovie.movies?.title} (${stats.shortestMovie.runtimeMinutes} min)`}
-                      className="text-xs font-black text-white line-clamp-2 mt-1 leading-snug"
+                      className="text-xs font-bold text-white line-clamp-2 mt-1 leading-snug"
                     >
                       {stats.shortestMovie.movies?.title}
                     </p>
-                    <p className="font-mono text-[11px] font-extrabold text-cyan-300 mt-1 tabular-nums">
+                    <p className="font-mono text-[11px] font-semibold text-cyan-300 mt-1 tabular-nums">
                       {stats.shortestMovie.runtimeMinutes} min (
                       {formatMinutesLabel(stats.shortestMovie.runtimeMinutes)})
                     </p>
                   </>
                 ) : (
-                  <p className="font-mono text-xs text-zinc-400 mt-2">Sin datos</p>
+                  <p className="font-mono text-xs text-zinc-500 mt-2">Sin datos</p>
                 )}
               </div>
 
               {/* 3. Duración promedio */}
-              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 flex flex-col justify-between min-h-[86px]">
+              <div className="rounded-lg bg-white/[0.025] border border-white/8 p-3 flex flex-col justify-between min-h-[82px]">
                 <p className="font-mono text-[9px] uppercase tracking-wider text-zinc-400 flex items-center gap-1">
                   <Clock className="w-3 h-3 text-cyan-400 shrink-0" /> Duración Prom.
                 </p>
-                <p className="text-xl font-black text-white mt-1 tabular-nums">
+                <p className="text-lg font-bold text-white mt-1 tabular-nums">
                   {stats.avgRuntime > 0 ? `${stats.avgRuntime} min` : '—'}
                 </p>
-                <p className="font-mono text-[10px] text-cyan-300 tabular-nums">
+                <p className="font-mono text-[10px] text-zinc-400 tabular-nums">
                   {stats.totalHours}h en total
                 </p>
               </div>
 
               {/* 4. Rewatch */}
-              <div className="rounded-xl bg-white/[0.03] border border-white/10 p-3 flex flex-col justify-between min-h-[86px]">
+              <div className="rounded-lg bg-white/[0.025] border border-white/8 p-3 flex flex-col justify-between min-h-[82px]">
                 <p className="font-mono text-[9px] uppercase tracking-wider text-zinc-400 flex items-center gap-1">
                   <Repeat className="w-3 h-3 text-amber-400 shrink-0" /> Rewatch
                 </p>
-                <p className="text-xl font-black text-white mt-1 tabular-nums">
+                <p className="text-lg font-bold text-white mt-1 tabular-nums">
                   {stats.rewatchPct}%
                 </p>
-                <p className="font-mono text-[10px] text-amber-300 tabular-nums">
+                <p className="font-mono text-[10px] text-zinc-400 tabular-nums">
                   {stats.rewatchCount} revisionados
                 </p>
               </div>
@@ -1044,9 +1117,9 @@ function TechnicalTelemetryComponent({
 
             {/* Ejes técnicos */}
             <div className="space-y-3 pt-1">
-              <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
+              <div className="flex items-center justify-between font-mono text-[10px] text-zinc-400">
                 <span>PROMEDIO POR EJE TÉCNICO</span>
-                <span className="text-zinc-300">
+                <span>
                   Top:{' '}
                   <strong className="text-cyan-300">
                     {stats.strongestAxis.label}
@@ -1055,16 +1128,14 @@ function TechnicalTelemetryComponent({
               </div>
 
               {stats.axisMetrics.map((axis) => (
-                <div key={axis.key} className="space-y-1.5">
+                <div key={axis.key} className="space-y-1">
                   <div className="flex items-center justify-between font-mono text-xs tabular-nums">
-                    <span className="text-zinc-200 font-semibold">
-                      {axis.label}
-                    </span>
-                    <span className={`font-extrabold ${axis.textClass}`}>
+                    <span className="text-zinc-300">{axis.label}</span>
+                    <span className={`font-semibold ${axis.textClass}`}>
                       {axis.avg.toFixed(2)} / 10
                     </span>
                   </div>
-                  <div className="h-2 w-full rounded-full bg-zinc-900 overflow-hidden">
+                  <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
                     <div
                       className={`h-full rounded-full ${axis.barClass}`}
                       style={{
@@ -1077,8 +1148,8 @@ function TechnicalTelemetryComponent({
             </div>
           </div>
 
-          <div className="pt-4 border-t border-white/10">
-            <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-300 font-bold mb-2.5 flex items-center gap-1.5">
+          <div className="pt-4 border-t border-white/8">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 font-semibold mb-2.5 flex items-center gap-1.5">
               <CalendarRange className="w-3.5 h-3.5 text-amber-400" /> Años de
               Estreno Más Frecuentes
             </p>
@@ -1086,12 +1157,12 @@ function TechnicalTelemetryComponent({
               {stats.topReleaseYears.map((ry) => (
                 <div
                   key={ry.year}
-                  className="rounded-xl bg-white/[0.03] border border-white/10 px-2.5 py-2 text-center"
+                  className="rounded-lg bg-white/[0.025] border border-white/8 px-2 py-2 text-center"
                 >
-                  <p className="font-mono text-xs font-extrabold text-white tabular-nums">
+                  <p className="font-mono text-xs font-bold text-white tabular-nums">
                     {ry.year}
                   </p>
-                  <p className="font-mono text-[10px] text-amber-300 font-bold tabular-nums">
+                  <p className="font-mono text-[10px] text-zinc-400 tabular-nums">
                     {ry.count} pel.
                   </p>
                 </div>
@@ -1101,25 +1172,25 @@ function TechnicalTelemetryComponent({
         </div>
 
         {/* Columna Central: Ranking Directores + DoP + Elenco Más Repetido */}
-        <div className="lg:col-span-4 rounded-2xl bg-[#07080d] border border-white/12 p-6 space-y-5 shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
+        <div className={`${PANEL_SURFACE} lg:col-span-4 p-5 space-y-5`}>
           <div>
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <Award className="w-4 h-4 text-amber-400" />
-                <h3 className="font-extrabold text-base text-white tracking-tight">
+                <h3 className="font-bold text-sm text-white tracking-tight">
                   Directores Destacados
                 </h3>
               </div>
-              <span className="font-mono text-[10px] text-zinc-400 uppercase">
-                TMDB · PONDERADO
+              <span className="font-mono text-[10px] text-zinc-500 uppercase">
+                Ponderado
               </span>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {stats.topDirectors.map((dir, i) => (
                 <div
                   key={dir.name}
-                  className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.025] border border-white/8 hover:border-amber-400/35 p-2.5 transition"
+                  className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.02] border border-white/8 hover:border-white/20 p-2.5 transition"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     {dir.bestPoster ? (
@@ -1128,27 +1199,27 @@ function TechnicalTelemetryComponent({
                         alt={dir.bestMovie}
                         loading="lazy"
                         decoding="async"
-                        className="w-10 h-14 rounded-md object-cover border border-white/15 shrink-0"
+                        className="w-9 h-13 rounded object-cover border border-white/10 shrink-0"
                       />
                     ) : (
-                      <div className="w-10 h-14 rounded-md bg-zinc-900 flex items-center justify-center font-mono text-xs text-zinc-500 shrink-0">
+                      <div className="w-9 h-13 rounded bg-zinc-900 flex items-center justify-center font-mono text-xs text-zinc-500 shrink-0">
                         0{i + 1}
                       </div>
                     )}
                     <div className="min-w-0">
-                      <p className="text-xs font-extrabold text-white truncate">
-                        <span className="font-mono text-[11px] text-amber-400 mr-1.5 tabular-nums">
+                      <p className="text-xs font-bold text-white truncate">
+                        <span className="font-mono text-[11px] text-amber-300 mr-1.5 tabular-nums">
                           #{i + 1}
                         </span>
                         {dir.name}
                       </p>
-                      <p className="font-mono text-[11px] text-zinc-400 truncate mt-0.5 tabular-nums">
+                      <p className="font-mono text-[10px] text-zinc-400 truncate mt-0.5 tabular-nums">
                         {dir.count} {dir.count === 1 ? 'obra' : 'obras'} ·{' '}
                         {dir.bestMovie}
                       </p>
                     </div>
                   </div>
-                  <span className="font-mono text-xs font-extrabold text-amber-300 bg-amber-400/12 border border-amber-400/30 px-2.5 py-1 rounded-lg shrink-0 tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-amber-300 bg-white/[0.04] border border-white/10 px-2 py-1 rounded-md shrink-0 tabular-nums">
                     {dir.avg}
                   </span>
                 </div>
@@ -1156,16 +1227,16 @@ function TechnicalTelemetryComponent({
             </div>
           </div>
 
-          <div className="pt-4 border-t border-white/10">
+          <div className="pt-4 border-t border-white/8">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
                 <Camera className="w-4 h-4 text-cyan-400" />
-                <h3 className="font-extrabold text-sm text-white tracking-tight">
+                <h3 className="font-bold text-sm text-white tracking-tight">
                   Fotografía (DoP)
                 </h3>
               </div>
-              <span className="font-mono text-[10px] text-zinc-400 uppercase">
-                EJE FOTO
+              <span className="font-mono text-[10px] text-zinc-500 uppercase">
+                Eje Foto
               </span>
             </div>
 
@@ -1173,7 +1244,7 @@ function TechnicalTelemetryComponent({
               {stats.topDops.map((dop) => (
                 <div
                   key={dop.name}
-                  className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.025] border border-white/8 hover:border-cyan-400/35 p-2 transition"
+                  className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.02] border border-white/8 hover:border-white/20 p-2 transition"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     {dop.bestPoster && (
@@ -1182,11 +1253,11 @@ function TechnicalTelemetryComponent({
                         alt={dop.bestMovie}
                         loading="lazy"
                         decoding="async"
-                        className="w-9 h-12 rounded-md object-cover border border-white/15 shrink-0"
+                        className="w-8 h-11 rounded object-cover border border-white/10 shrink-0"
                       />
                     )}
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-white truncate">
+                      <p className="text-xs font-semibold text-white truncate">
                         {dop.name}
                       </p>
                       <p className="font-mono text-[10px] text-zinc-400 truncate mt-0.5 tabular-nums">
@@ -1195,7 +1266,7 @@ function TechnicalTelemetryComponent({
                       </p>
                     </div>
                   </div>
-                  <span className="font-mono text-xs font-extrabold text-cyan-300 bg-cyan-400/12 border border-cyan-400/30 px-2.5 py-1 rounded-lg shrink-0 tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-cyan-300 bg-white/[0.04] border border-white/10 px-2 py-1 rounded-md shrink-0 tabular-nums">
                     {dop.avgPhoto}
                   </span>
                 </div>
@@ -1203,82 +1274,93 @@ function TechnicalTelemetryComponent({
             </div>
           </div>
 
-          <div className="pt-4 border-t border-white/10">
+          <div className="pt-4 border-t border-white/8">
             <div className="flex items-center justify-between mb-2.5">
-              <h3 className="font-extrabold text-sm text-white tracking-tight flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-rose-400" />
+              <h3 className="font-bold text-sm text-white tracking-tight flex items-center gap-2">
+                <UserCheck className="w-4 h-4 text-zinc-300" />
                 Elenco Más Repetido
               </h3>
-              <span className="font-mono text-[10px] text-rose-300 font-bold">
-                ARCHIVO TOTAL
+              <span className="font-mono text-[10px] text-zinc-500">
+                Archivo
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              {stats.topActors.map((actor) => (
-                <button
-                  key={actor.name}
-                  type="button"
-                  onClick={() =>
-                    setArchiveModal({
-                      eyebrow: 'PELÍCULAS DEL INTÉRPRETE',
-                      title: actor.name,
-                      items: actor.logs,
-                    })
-                  }
-                  title={`Ver las ${actor.count} películas de ${actor.name}: ${actor.movies.join(', ')}`}
-                  className="flex items-center gap-2 rounded-xl bg-white/[0.025] border border-white/8 hover:border-rose-400/45 hover:bg-rose-400/8 p-2 transition text-left cursor-pointer"
-                >
-                  {actor.posters?.[0] && (
-                    <img
-                      src={actor.posters[0]!}
-                      alt={actor.name}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-8 h-11 rounded object-cover border border-white/15 shrink-0"
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-white truncate">
-                      {actor.name}
-                    </p>
-                    <p className="font-mono text-[10px] text-rose-300 font-bold truncate tabular-nums">
-                      ×{actor.count} · {actor.movies[0]}
-                    </p>
-                  </div>
-                </button>
-              ))}
+              {stats.topActors.map((actor) => {
+                const portrait =
+                  actorPortraits[actor.name] || actor.posters?.[0] || null;
+                return (
+                  <button
+                    key={actor.name}
+                    type="button"
+                    onClick={() =>
+                      setArchiveModal({
+                        eyebrow: 'PELÍCULAS DEL INTÉRPRETE',
+                        title: actor.name,
+                        items: actor.logs,
+                      })
+                    }
+                    title={`Ver las ${actor.count} películas de ${actor.name}: ${actor.movies.join(', ')}`}
+                    className="flex items-center gap-2 rounded-lg bg-white/[0.02] border border-white/8 hover:border-white/25 hover:bg-white/[0.04] p-2 transition text-left cursor-pointer"
+                  >
+                    {portrait ? (
+                      <img
+                        src={portrait}
+                        alt={actor.name}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-8 h-10 rounded object-cover object-top border border-white/10 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-8 h-10 rounded bg-zinc-900 border border-white/10 flex items-center justify-center font-mono text-[10px] font-bold text-zinc-300 shrink-0">
+                        {getInitials(actor.name)}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-semibold text-white truncate">
+                        {actor.name}
+                      </p>
+                      <p className="font-mono text-[10px] text-zinc-400 truncate tabular-nums">
+                        <span className="text-amber-300">×{actor.count}</span> ·{' '}
+                        {actor.movies[0]}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
 
-        {/* Columna Derecha: Géneros + Geografía (Países TMDB) + Décadas Interactivas */}
-        <div className="lg:col-span-4 rounded-2xl bg-[#07080d] border border-white/12 p-6 space-y-5 shadow-[0_14px_36px_rgba(0,0,0,0.55)]">
+        {/* Columna Derecha: Géneros + Geografía + Décadas Interactivas */}
+        <div className={`${PANEL_SURFACE} lg:col-span-4 p-5 space-y-5`}>
           {/* Géneros */}
           <div>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="font-extrabold text-base text-white tracking-tight flex items-center gap-2">
-                <Tags className="w-4 h-4 text-emerald-400" />
+              <h3 className="font-bold text-sm text-white tracking-tight flex items-center gap-2">
+                <Tags className="w-4 h-4 text-amber-400" />
                 Géneros Más Mirados
               </h3>
-              <span className="font-mono text-[10px] text-zinc-400 uppercase">
-                FRECUENCIA
+              <span className="font-mono text-[10px] text-zinc-500 uppercase">
+                Frecuencia
               </span>
             </div>
 
             <div className="space-y-2.5">
-              {stats.topGenres.map((g) => (
+              {stats.topGenres.map((g, i) => (
                 <div key={g.name} className="space-y-1">
                   <div className="flex justify-between font-mono text-[11px] tabular-nums">
-                    <span className="text-zinc-100 font-semibold">{g.name}</span>
+                    <span className="text-zinc-200">{g.name}</span>
                     <span className="text-zinc-400">
                       {g.count} ({g.pct}%) ·{' '}
-                      <span className="text-amber-300 font-bold">★ {g.avg}</span>
+                      <span className="text-amber-300">★ {g.avg}</span>
                     </span>
                   </div>
-                  <div className="h-2 w-full rounded-full bg-zinc-900 overflow-hidden">
+                  <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-linear-to-r from-emerald-400 via-cyan-400 to-amber-400"
+                      className={`h-full rounded-full ${
+                        i === 0 ? 'bg-amber-400/85' : 'bg-cyan-400/75'
+                      }`}
                       style={{ width: `${Math.min(100, g.pct)}%` }}
                     />
                   </div>
@@ -1287,20 +1369,20 @@ function TechnicalTelemetryComponent({
             </div>
           </div>
 
-          {/* GEOGRAFÍA DE PAÍSES MÁS MIRADOS (TMDB) — BARRAS + BADGES */}
-          <div className="pt-4 border-t border-white/10 space-y-3">
+          {/* Geografía de Países */}
+          <div className="pt-4 border-t border-white/8 space-y-2.5">
             <div className="flex items-center justify-between">
-              <h3 className="font-extrabold text-sm text-white tracking-tight flex items-center gap-2">
-                <Globe2 className="w-4 h-4 text-sky-400" />
+              <h3 className="font-bold text-sm text-white tracking-tight flex items-center gap-2">
+                <Globe2 className="w-4 h-4 text-cyan-400" />
                 Geografía · Países (TMDB)
               </h3>
-              <span className="font-mono text-[10px] text-sky-300 font-bold uppercase">
-                % BÓVEDA
+              <span className="font-mono text-[10px] text-zinc-500 uppercase">
+                % Bóveda
               </span>
             </div>
 
             {stats.topCountries.length > 0 ? (
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {stats.topCountries.map((country) => {
                   const proportionalWidth = Math.max(
                     8,
@@ -1317,31 +1399,31 @@ function TechnicalTelemetryComponent({
                           items: country.logs,
                         })
                       }
-                      className="w-full text-left rounded-xl bg-white/[0.02] hover:bg-sky-400/10 border border-white/8 hover:border-sky-400/40 p-2.5 transition space-y-1.5 cursor-pointer"
+                      className="w-full text-left rounded-lg bg-white/[0.02] hover:bg-white/[0.045] border border-white/8 hover:border-white/20 p-2 transition space-y-1.5 cursor-pointer"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="px-1.5 py-0.5 rounded bg-sky-400/15 border border-sky-400/35 font-mono text-[10px] font-black text-sky-300 shrink-0">
+                          <span className="px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/10 font-mono text-[10px] font-bold text-cyan-300 shrink-0">
                             {country.code}
                           </span>
-                          <span className="text-xs font-bold text-white truncate">
+                          <span className="text-xs font-semibold text-white truncate">
                             {country.label}
                           </span>
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] tabular-nums">
-                          <span className="px-1.5 py-0.5 rounded-md bg-white/8 text-zinc-200 font-extrabold">
+                          <span className="text-zinc-200 font-semibold">
                             {country.pct}%
                           </span>
-                          <span className="text-zinc-400 text-[10px]">
+                          <span className="text-zinc-500 text-[10px]">
                             ({country.count})
                           </span>
                         </div>
                       </div>
 
-                      <div className="h-2 w-full rounded-full bg-zinc-900 overflow-hidden">
+                      <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-linear-to-r from-sky-400 via-cyan-300 to-indigo-400"
+                          className="h-full rounded-full bg-cyan-400/75"
                           style={{ width: `${proportionalWidth}%` }}
                         />
                       </div>
@@ -1350,26 +1432,26 @@ function TechnicalTelemetryComponent({
                 })}
               </div>
             ) : (
-              <div className="rounded-xl bg-sky-400/[0.04] border border-sky-400/20 p-3 space-y-1">
-                <p className="font-mono text-[11px] text-sky-200 font-bold">
+              <div className="rounded-lg bg-white/[0.02] border border-white/8 p-3 space-y-1">
+                <p className="font-mono text-[11px] text-zinc-300 font-semibold">
                   Sin datos de país en las películas cargadas
                 </p>
-                <p className="font-mono text-[10px] text-zinc-400 leading-relaxed">
-                  Guarda <span className="text-sky-300">origin_country</span> o{' '}
-                  <span className="text-sky-300">production_countries</span> desde TMDB para activar el mapa de países.
+                <p className="font-mono text-[10px] text-zinc-500 leading-relaxed">
+                  Guarda <span className="text-cyan-300">origin_country</span> o{' '}
+                  <span className="text-cyan-300">production_countries</span> desde TMDB para activar el mapa de países.
                 </p>
               </div>
             )}
           </div>
 
           {/* Décadas interactivas + Ritmo de registro */}
-          <div className="pt-4 border-t border-white/10 space-y-4">
+          <div className="pt-4 border-t border-white/8 space-y-4">
             <div>
               <div className="flex items-center justify-between mb-2.5">
-                <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-300 font-bold">
+                <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
                   Décadas en tu Bóveda ({stats.decadeData.length})
                 </p>
-                <span className="font-mono text-[10px] text-amber-300">
+                <span className="font-mono text-[10px] text-zinc-500">
                   Clic para ver pel.
                 </span>
               </div>
@@ -1386,20 +1468,20 @@ function TechnicalTelemetryComponent({
                       type="button"
                       onClick={() => openDecadeModal(d.decade)}
                       title={`Ver las ${d.count} películas de ${d.decade}`}
-                      className="rounded-lg bg-white/[0.025] hover:bg-amber-400/12 border border-white/8 hover:border-amber-400/50 p-2 flex flex-col items-center justify-between h-20 transition cursor-pointer"
+                      className="rounded-lg bg-white/[0.02] hover:bg-white/[0.05] border border-white/8 hover:border-white/25 p-2 flex flex-col items-center justify-between h-18 transition cursor-pointer"
                     >
-                      <span className="font-mono text-[11px] font-extrabold text-white tabular-nums">
+                      <span className="font-mono text-[11px] font-bold text-white tabular-nums">
                         {d.count}
                       </span>
-                      <div className="w-full h-7 flex items-end justify-center px-1">
+                      <div className="w-full h-6 flex items-end justify-center px-1">
                         <div
                           className={`w-full rounded-t-xs ${
-                            idx % 2 === 0 ? 'bg-amber-400/90' : 'bg-cyan-400/90'
+                            idx % 2 === 0 ? 'bg-amber-400/80' : 'bg-cyan-400/75'
                           }`}
                           style={{ height: `${barHeight}%` }}
                         />
                       </div>
-                      <span className="font-mono text-[10px] font-bold text-zinc-200 tabular-nums">
+                      <span className="font-mono text-[10px] text-zinc-400 tabular-nums">
                         {d.decade}
                       </span>
                     </button>
@@ -1408,20 +1490,20 @@ function TechnicalTelemetryComponent({
               </div>
             </div>
 
-            <div className="pt-3 border-t border-white/10">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-zinc-300 mb-2 font-bold">
+            <div className="pt-3 border-t border-white/8">
+              <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 mb-2 font-semibold">
                 Ritmo de Registro
               </p>
-              <div className="grid grid-cols-2 gap-3 font-mono text-xs tabular-nums">
-                <div className="rounded-xl bg-white/[0.03] border border-white/8 px-3 py-2 flex items-center justify-between">
+              <div className="grid grid-cols-2 gap-2.5 font-mono text-xs tabular-nums">
+                <div className="rounded-lg bg-white/[0.025] border border-white/8 px-3 py-2 flex items-center justify-between">
                   <span className="text-zinc-400">Este mes</span>
-                  <span className="text-cyan-300 font-extrabold">
+                  <span className="text-cyan-300 font-bold">
                     {stats.thisMonthCount}
                   </span>
                 </div>
-                <div className="rounded-xl bg-white/[0.03] border border-white/8 px-3 py-2 flex items-center justify-between">
+                <div className="rounded-lg bg-white/[0.025] border border-white/8 px-3 py-2 flex items-center justify-between">
                   <span className="text-zinc-400">Este año</span>
-                  <span className="text-amber-300 font-extrabold">
+                  <span className="text-amber-300 font-bold">
                     {stats.thisYearCount}
                   </span>
                 </div>
@@ -1439,14 +1521,14 @@ function TechnicalTelemetryComponent({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl max-h-[82vh] rounded-2xl bg-[#07080e] border border-white/15 shadow-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-3xl max-h-[82vh] rounded-xl bg-[#090a0f] border border-white/15 shadow-2xl flex flex-col overflow-hidden"
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
               <div>
-                <p className="font-mono text-[10px] uppercase tracking-widest text-amber-400 font-bold">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-amber-300 font-semibold">
                   {archiveModal.eyebrow}
                 </p>
-                <h3 className="text-lg font-black text-white tracking-tight tabular-nums">
+                <h3 className="text-base font-bold text-white tracking-tight tabular-nums">
                   {archiveModal.title} · {archiveModal.items.length}{' '}
                   {archiveModal.items.length === 1 ? 'película' : 'películas'}
                 </h3>
@@ -1454,17 +1536,17 @@ function TechnicalTelemetryComponent({
               <button
                 type="button"
                 onClick={() => setArchiveModal(null)}
-                className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-zinc-300 hover:text-white transition cursor-pointer"
+                className="p-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 hover:text-white transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="p-5 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {archiveModal.items.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center gap-3 rounded-xl bg-white/[0.025] border border-white/10 p-2.5"
+                  className="flex items-center gap-3 rounded-lg bg-white/[0.02] border border-white/8 p-2.5"
                 >
                   {item.movies?.poster_url ? (
                     <img
@@ -1472,24 +1554,24 @@ function TechnicalTelemetryComponent({
                       alt={item.movies.title}
                       loading="lazy"
                       decoding="async"
-                      className="w-11 h-16 rounded-md object-cover border border-white/15 shrink-0"
+                      className="w-10 h-15 rounded object-cover border border-white/10 shrink-0"
                     />
                   ) : (
-                    <div className="w-11 h-16 rounded-md bg-zinc-900 flex items-center justify-center font-mono text-[9px] text-zinc-500 shrink-0">
+                    <div className="w-10 h-15 rounded bg-zinc-900 flex items-center justify-center font-mono text-[9px] text-zinc-500 shrink-0">
                       SIN IMG
                     </div>
                   )}
 
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-extrabold text-white truncate">
+                    <p className="text-xs font-bold text-white truncate">
                       {item.movies?.title}
                     </p>
-                    <p className="font-mono text-[10px] text-cyan-300 truncate mt-0.5 tabular-nums">
+                    <p className="font-mono text-[10px] text-zinc-400 truncate mt-0.5 tabular-nums">
                       {item.movies?.release_year} · {item.movies?.director}
                     </p>
                   </div>
 
-                  <span className="font-mono text-xs font-black text-amber-300 bg-amber-400/12 border border-amber-400/30 px-2 py-1 rounded-lg shrink-0 tabular-nums">
+                  <span className="font-mono text-xs font-bold text-amber-300 bg-white/[0.04] border border-white/10 px-2 py-1 rounded-md shrink-0 tabular-nums">
                     {getDisplayScore(item)}
                   </span>
                 </div>
