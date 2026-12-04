@@ -9,9 +9,7 @@ import {
   Flame,
   Users,
   Columns2,
-  History,
   X,
-  Film,
   Sparkles,
 } from 'lucide-react';
 
@@ -29,16 +27,6 @@ interface DuoPair {
   logs: WatchLogEntry[];
 }
 
-const DECADE_RANGES = [
-  { id: 'ALL', label: 'Todas' },
-  { id: '1970s', label: '70s', min: 1970, max: 1979 },
-  { id: '1980s', label: '80s', min: 1980, max: 1989 },
-  { id: '1990s', label: '90s', min: 1990, max: 1999 },
-  { id: '2000s', label: '00s', min: 2000, max: 2009 },
-  { id: '2010s', label: '10s', min: 2010, max: 2019 },
-  { id: '2020s', label: '20s', min: 2020, max: 2029 },
-] as const;
-
 export default function EditingSuiteLab({
   logs,
   selectedLog,
@@ -48,7 +36,6 @@ export default function EditingSuiteLab({
 
   const [compareAId, setCompareAId] = useState<string>('');
   const [compareBId, setCompareBId] = useState<string>('');
-  const [selectedEra, setSelectedEra] = useState<string>('ALL');
   const [activeDuoModal, setActiveDuoModal] = useState<DuoPair | null>(null);
 
   useEffect(() => {
@@ -104,47 +91,47 @@ export default function EditingSuiteLab({
     };
   }, [logs]);
 
-  // 2. Heatmap de 16 semanas (112 días)
-  const heatmapData = useMemo(() => {
-    const countsByDate = new Map<string, number>();
-    logs.forEach((item) => {
-      if (!item.watched_at) return;
-      const dayKey = item.watched_at.slice(0, 10);
-      countsByDate.set(dayKey, (countsByDate.get(dayKey) || 0) + 1);
-    });
+  // 2. Promedio por eje técnico y eje más destacado
+  const axisSummary = useMemo(() => {
+    const items = [
+      {
+        label: 'Fotografía',
+        avg: vaultAverages.cinematography,
+        barColor: 'bg-cyan-400',
+        textColor: 'text-cyan-300',
+      },
+      {
+        label: 'Guion',
+        avg: vaultAverages.screenplay,
+        barColor: 'bg-amber-400',
+        textColor: 'text-amber-300',
+      },
+      {
+        label: 'Sonido',
+        avg: vaultAverages.sound,
+        barColor: 'bg-rose-400',
+        textColor: 'text-rose-300',
+      },
+      {
+        label: 'Dirección',
+        avg: vaultAverages.direction,
+        barColor: 'bg-purple-400',
+        textColor: 'text-purple-300',
+      },
+      {
+        label: 'Ritmo',
+        avg: vaultAverages.pacing,
+        barColor: 'bg-emerald-400',
+        textColor: 'text-emerald-300',
+      },
+    ];
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const topAxis = items.reduce((best, cur) =>
+      cur.avg > best.avg ? cur : best
+    );
 
-    const totalDays = 16 * 7;
-    const cells: {
-      dateStr: string;
-      count: number;
-      label: string;
-    }[] = [];
-
-    for (let i = totalDays - 1; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      const dd = String(d.getDate()).padStart(2, '0');
-      const dateStr = `${yyyy}-${mm}-${dd}`;
-      cells.push({
-        dateStr,
-        count: countsByDate.get(dateStr) || 0,
-        label: d.toLocaleDateString('es-ES', {
-          day: '2-digit',
-          month: 'short',
-        }),
-      });
-    }
-
-    const activeDays = cells.filter((c) => c.count > 0).length;
-    const totalInWindow = cells.reduce((sum, c) => sum + c.count, 0);
-
-    return { cells, activeDays, totalInWindow };
-  }, [logs]);
+    return { items, topAxis };
+  }, [vaultAverages]);
 
   // 3. Duplas Cinematográficas (Director + DoP y Director + Actor)
   const topDuos = useMemo(() => {
@@ -212,49 +199,48 @@ export default function EditingSuiteLab({
     [logs, compareBId, activeLog]
   );
 
-  // 5. Scrubber / Timeline por Eras
-  const eraStats = useMemo(() => {
-    return DECADE_RANGES.filter((d) => d.id !== 'ALL').map((decade) => {
-      const items = logs.filter((l) => {
-        const y = l.movies?.release_year;
-        return typeof y === 'number' && y >= decade.min && y <= decade.max;
-      });
-      const avg =
-        items.length > 0
-          ? items.reduce((acc, cur) => acc + getTechnicalScore(cur), 0) /
-            items.length
-          : 0;
-      return {
-        id: decade.id,
-        label: decade.label,
-        count: items.length,
-        avg,
-      };
-    });
-  }, [logs]);
+  // 5. Intérpretes más recurrentes en la bóveda
+  const topCast = useMemo(() => {
+    const actorMap = new Map<
+      string,
+      { name: string; logs: WatchLogEntry[]; avgScore: number }
+    >();
 
-  const eraFilteredLogs = useMemo(() => {
-    if (selectedEra === 'ALL') return logs;
-    const range = DECADE_RANGES.find((d) => d.id === selectedEra);
-    if (!range || range.id === 'ALL') return logs;
-    return logs.filter((l) => {
-      const y = l.movies?.release_year;
-      return typeof y === 'number' && y >= range.min && y <= range.max;
+    logs.forEach((item) => {
+      const cast = item.movies?.cast_members || [];
+      cast.forEach((rawName) => {
+        const name = rawName?.trim();
+        if (!name) return;
+        const current = actorMap.get(name);
+        if (current) {
+          current.logs.push(item);
+        } else {
+          actorMap.set(name, { name, logs: [item], avgScore: 0 });
+        }
+      });
     });
-  }, [logs, selectedEra]);
+
+    return Array.from(actorMap.values())
+      .filter((entry) => entry.logs.length >= 2)
+      .map((entry) => {
+        const sum = entry.logs.reduce(
+          (acc, cur) => acc + getTechnicalScore(cur),
+          0
+        );
+        return {
+          ...entry,
+          avgScore: sum / entry.logs.length,
+        };
+      })
+      .sort((a, b) => b.logs.length - a.logs.length || b.avgScore - a.avgScore)
+      .slice(0, 10);
+  }, [logs]);
 
   if (logs.length === 0) return null;
 
-  const getHeatmapColor = (count: number) => {
-    if (count === 0) return 'bg-zinc-900/90 border-white/5';
-    if (count === 1) return 'bg-amber-500/35 border-amber-400/40';
-    if (count === 2) return 'bg-amber-400/65 border-amber-300/60';
-    return 'bg-amber-300 border-amber-200 shadow-[0_0_8px_rgba(251,191,36,0.5)]';
-  };
-
   return (
     <section className="space-y-6">
-      {/* FILA 1: Radar Técnico vs Bóveda + Heatmap + Duplas */}
+      {/* FILA 1: Radar Técnico vs Bóveda + Promedio por Eje + Duplas */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Radar SVG de 5 ejes con valores numéricos y escala */}
         <div className="lg:col-span-5 rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 flex flex-col justify-between">
@@ -458,45 +444,44 @@ export default function EditingSuiteLab({
           </div>
         </div>
 
-        {/* Heatmap de 16 semanas + Duplas Cinematográficas */}
+        {/* Columna derecha: Promedio por Eje Técnico + Duplas Cinematográficas */}
         <div className="lg:col-span-7 space-y-6">
-          {/* Heatmap */}
-          <div className="rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-3">
+          <div className="rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Flame className="w-4 h-4 text-orange-400" />
-                <h3 className="font-bold text-sm text-white">
-                  Mapa de Calor de Proyecciones (16 Semanas)
+                <Flame className="w-4 h-4 text-amber-400" />
+                <h3 className="font-mono text-xs uppercase tracking-wider text-zinc-200 font-bold">
+                  Promedio por Eje Técnico ({logs.length} rollos)
                 </h3>
               </div>
-              <span className="font-mono text-[10px] text-zinc-400">
-                {heatmapData.totalInWindow} rollos en {heatmapData.activeDays} días activos
+              <span className="font-mono text-xs text-zinc-400">
+                Top:{' '}
+                <strong className={axisSummary.topAxis.textColor}>
+                  {axisSummary.topAxis.label}
+                </strong>
               </span>
             </div>
 
-            <div className="grid grid-flow-col grid-rows-7 gap-1 overflow-x-auto pb-1">
-              {heatmapData.cells.map((cell) => (
-                <div
-                  key={cell.dateStr}
-                  title={`${cell.label} (${cell.dateStr}): ${cell.count} película(s)`}
-                  className={`w-3.5 h-3.5 rounded-[3px] border transition-transform hover:scale-125 ${getHeatmapColor(
-                    cell.count
-                  )}`}
-                />
+            <div className="space-y-2.5">
+              {axisSummary.items.map((item) => (
+                <div key={item.label} className="space-y-1">
+                  <div className="flex items-center justify-between font-mono text-xs">
+                    <span className="text-zinc-200">{item.label}</span>
+                    <span className={`font-bold ${item.textColor}`}>
+                      {item.avg.toFixed(2)} / 10
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${item.barColor}`}
+                      style={{ width: `${Math.min(100, item.avg * 10)}%` }}
+                    />
+                  </div>
+                </div>
               ))}
-            </div>
-
-            <div className="flex items-center justify-end gap-1.5 font-mono text-[9px] text-zinc-500">
-              <span>Menos</span>
-              <span className="w-2.5 h-2.5 rounded-[2px] bg-zinc-900 border border-white/5" />
-              <span className="w-2.5 h-2.5 rounded-[2px] bg-amber-500/35 border border-amber-400/40" />
-              <span className="w-2.5 h-2.5 rounded-[2px] bg-amber-400/65 border border-amber-300/60" />
-              <span className="w-2.5 h-2.5 rounded-[2px] bg-amber-300 border border-amber-200" />
-              <span>Más</span>
             </div>
           </div>
 
-          {/* Duplas Recurrentes */}
           <div className="rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -680,95 +665,73 @@ export default function EditingSuiteLab({
         </div>
       )}
 
-      {/* FILA 3: Timeline / Scrubber por Eras */}
+      {/* FILA 3: Reparto Más Recurrente en la Bóveda */}
       <div className="rounded-2xl bg-[#090a10]/90 backdrop-blur-xl border border-white/10 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <History className="w-4 h-4 text-purple-400" />
+            <Users className="w-4 h-4 text-rose-400" />
             <h3 className="font-bold text-sm text-white">
-              Timeline / Scrubber de Eras Cinematográficas
+              Reparto Más Recurrente en la Bóveda
             </h3>
           </div>
           <span className="font-mono text-[10px] text-zinc-400">
-            {eraFilteredLogs.length} rollos en selección
+            Clic en un intérprete para ver sus rollos
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              cinemaAudio.playSprocketTick();
-              setSelectedEra('ALL');
-            }}
-            className={`p-2.5 rounded-xl border text-left font-mono transition cursor-pointer ${
-              selectedEra === 'ALL'
-                ? 'bg-amber-400 text-zinc-950 border-amber-300 font-bold'
-                : 'bg-zinc-950 text-zinc-300 border-white/10 hover:border-white/25'
-            }`}
-          >
-            <p className="text-xs font-extrabold">Todas</p>
-            <p className="text-[10px] opacity-80">{logs.length} rollos</p>
-          </button>
+        {topCast.length === 0 ? (
+          <p className="font-mono text-xs text-zinc-500 py-3 text-center">
+            No hay intérpretes con 2 o más películas registradas todavía.
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
+            {topCast.map((actor) => {
+              const initials = actor.name
+                .split(' ')
+                .slice(0, 2)
+                .map((part) => part[0])
+                .join('')
+                .toUpperCase();
 
-          {eraStats.map((era) => {
-            const active = selectedEra === era.id;
-            return (
-              <button
-                key={era.id}
-                type="button"
-                onClick={() => {
-                  cinemaAudio.playSprocketTick();
-                  setSelectedEra(era.id);
-                }}
-                className={`p-2.5 rounded-xl border text-left font-mono transition cursor-pointer ${
-                  active
-                    ? 'bg-cyan-400 text-zinc-950 border-cyan-300 font-bold'
-                    : 'bg-zinc-950 text-zinc-300 border-white/10 hover:border-white/25'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold">{era.label}</span>
-                  <span className="text-[10px]">
-                    {era.count > 0 ? `★${era.avg.toFixed(1)}` : '—'}
-                  </span>
-                </div>
-                <p className="text-[10px] opacity-80">{era.count} rollos</p>
-              </button>
-            );
-          })}
-        </div>
+              return (
+                <button
+                  key={actor.name}
+                  type="button"
+                  onClick={() => {
+                    cinemaAudio.playSprocketTick();
+                    setActiveDuoModal({
+                      key: `actor-grid:${actor.name}`,
+                      title: actor.name,
+                      subtitle: `Reparto · Promedio ★ ${actor.avgScore.toFixed(1)}`,
+                      type: 'Reparto',
+                      logs: actor.logs,
+                    });
+                  }}
+                  className="group flex items-center gap-3 p-3 rounded-xl bg-zinc-950 hover:bg-zinc-900 border border-white/10 hover:border-rose-400/40 text-left transition cursor-pointer"
+                >
+                  <div className="w-10 h-10 rounded-full bg-linear-to-br from-rose-500/25 via-amber-500/20 to-cyan-500/25 border border-white/15 flex items-center justify-center font-mono text-xs font-extrabold text-white shrink-0">
+                    {initials}
+                  </div>
 
-        {selectedEra !== 'ALL' && eraFilteredLogs.length > 0 && (
-          <div className="flex items-center gap-2.5 overflow-x-auto pb-1 pt-1">
-            {eraFilteredLogs.slice(0, 12).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  cinemaAudio.playSprocketTick();
-                  onSelectLog(item.id);
-                }}
-                className={`flex items-center gap-2 px-3 py-2 rounded-xl border shrink-0 text-left transition cursor-pointer ${
-                  activeLog?.id === item.id
-                    ? 'bg-zinc-800 border-amber-400 text-white'
-                    : 'bg-zinc-950 border-white/10 text-zinc-300 hover:border-white/25'
-                }`}
-              >
-                <Film className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span className="font-mono text-[11px] truncate max-w-[160px]">
-                  {item.movies?.title} ({item.movies?.release_year})
-                </span>
-                <span className="font-mono text-[10px] text-amber-300 font-bold">
-                  {getTechnicalScore(item)}
-                </span>
-              </button>
-            ))}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-white truncate group-hover:text-rose-300 transition-colors">
+                      {actor.name}
+                    </p>
+                    <div className="flex items-center gap-2 font-mono text-[10px] text-zinc-400">
+                      <span>{actor.logs.length} pel.</span>
+                      <span className="text-amber-300">
+                        ★ {actor.avgScore.toFixed(1)}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
 
-      {/* Modal de Filmografía por Dupla */}
+      {/* Modal de Filmografía por Dupla / Intérprete */}
       <AnimatePresence>
         {activeDuoModal && (
           <motion.div
