@@ -9,7 +9,7 @@ import {
   useState,
   type MouseEvent,
 } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import {
   WatchFormat,
   WatchLogEntry,
@@ -102,48 +102,69 @@ const FRAGMENT_SHADER_SOURCE = `
   uniform vec3 u_c2;
   uniform vec3 u_c3;
 
+  // Distorsión de dominio para crear ondas y caústicas vivas
+  float flowField(vec2 p, float t) {
+    vec2 q = vec2(
+      sin(p.x * 3.8 + t * 1.15 + u_seed) + cos(p.y * 3.1 - t * 0.85),
+      cos(p.x * 3.2 - t * 0.95 + u_seed * 1.7) + sin(p.y * 4.2 + t * 1.25)
+    );
+    float v1 = sin((p.x * 4.5 + p.y * 3.5) + q.x * 1.75 + t * 1.1);
+    float v2 = cos((p.x * 2.7 - p.y * 4.8) + q.y * 1.65 - t * 0.9);
+    float caustic = pow(clamp(1.0 - abs(v1 * v2), 0.0, 1.0), 3.0);
+    float waveMix = clamp((v1 + v2) * 0.25 + 0.5, 0.0, 1.0);
+    return clamp(waveMix * 0.65 + caustic * 0.75, 0.0, 1.35);
+  }
+
   void main() {
     vec2 uv = gl_FragCoord.xy / max(u_resolution, vec2(1.0));
     float aspect = u_resolution.x / max(u_resolution.y, 1.0);
     vec2 p = vec2((uv.x - 0.5) * aspect + 0.5, uv.y);
 
-    // Dos centros de aurora cromática en movimiento orbital
-    vec2 orb1 = vec2(
-      0.28 + 0.24 * cos(u_time * 0.65 + u_seed),
-      0.30 + 0.22 * sin(u_time * 0.52 + u_seed * 1.4)
+    float t = u_time;
+    float fieldA = flowField(p * 1.15, t);
+    float fieldB = flowField(p * 1.65 + vec2(0.4, -0.3), -t * 0.78 + u_seed);
+
+    // Dos focos orbitales de luz que recorren el encuadre
+    vec2 orbA = vec2(
+      0.5 + 0.36 * cos(t * 0.85 + u_seed),
+      0.5 + 0.32 * sin(t * 0.72 + u_seed * 1.3)
     );
-    vec2 orb2 = vec2(
-      0.74 + 0.22 * sin(u_time * 0.58 + u_seed * 2.1),
-      0.70 + 0.24 * cos(u_time * 0.48 + u_seed * 0.8)
+    vec2 orbB = vec2(
+      0.5 + 0.34 * sin(t * 0.68 + u_seed * 2.2),
+      0.5 + 0.35 * cos(t * 0.92 + u_seed * 0.6)
     );
 
-    float d1 = length(p - orb1);
-    float d2 = length(p - orb2);
+    float glowA = exp(-pow(length(p - orbA) * 2.4, 2.0));
+    float glowB = exp(-pow(length(p - orbB) * 2.5, 2.0));
 
-    float aura1 = exp(-d1 * d1 * 5.2);
-    float aura2 = exp(-d2 * d2 * 4.8);
-
-    // Foco colorido que sigue al puntero o se desplaza suavemente
+    // Haz de luz interactivo pegado al cursor / toque
     vec2 ptr = vec2((u_pointer.x - 0.5) * aspect + 0.5, 1.0 - u_pointer.y);
-    float dPtr = length(p - ptr);
-    float pointerSpot = exp(-dPtr * dPtr * 5.8) * (0.45 + 0.55 * u_pointerActive);
+    float ptrDist = length(p - ptr);
+    float ptrHalo = exp(-pow(ptrDist * 2.8, 2.0)) * (0.45 + 0.55 * u_pointerActive);
+    float ptrRing = exp(-pow((ptrDist - 0.16) * 14.0, 2.0)) * 0.45 * u_pointerActive;
 
-    // Banda diagonal cromática de barrido vivo
-    float diag = sin((uv.x * 2.6 + uv.y * 2.2) - u_time * 0.9 + u_seed) * 0.5 + 0.5;
-    float ribbon = smoothstep(0.55, 0.98, diag) * 0.35;
+    // Barrido diagonal cromático continuo
+    float sweepCoord = uv.x * 0.68 + uv.y * 0.73;
+    float sweepPhase = fract(t * 0.28 + u_seed * 0.19) * 1.7 - 0.35;
+    float sweepBeam = exp(-pow((sweepCoord - sweepPhase) * 6.8, 2.0));
 
-    vec3 col = vec3(0.0);
-    col += u_c1 * (aura1 * 0.85 + ribbon * 0.5);
-    col += u_c2 * (aura2 * 0.82 + pointerSpot * 0.95);
-    col += u_c3 * (pointerSpot * 0.72 + aura1 * aura2 * 1.1);
+    vec3 color = vec3(0.0);
+    color += u_c1 * (glowA * 0.95 + fieldA * 0.48 + sweepBeam * 0.65);
+    color += u_c2 * (glowB * 0.92 + fieldB * 0.45 + ptrHalo * 0.85);
+    color += u_c3 * (ptrHalo * 0.75 + ptrRing * 1.2 + sweepBeam * 0.42);
 
-    float intensity = clamp(
-      aura1 * 0.42 + aura2 * 0.38 + pointerSpot * 0.55 + ribbon * 0.22,
+    float alpha = clamp(
+      glowA * 0.36 +
+      glowB * 0.34 +
+      fieldA * 0.22 +
+      sweepBeam * 0.30 +
+      ptrHalo * 0.48 +
+      ptrRing * 0.35,
       0.0,
-      0.76
+      0.82
     );
 
-    gl_FragColor = vec4(col * intensity, intensity);
+    gl_FragColor = vec4(color * alpha, alpha);
   }
 `;
 
@@ -226,19 +247,19 @@ function WebGLCardCanvas({
       ]
     > = {
       'gold-prism': [
-        [0.98, 0.76, 0.22], // oro brillante
-        [0.92, 0.32, 0.68], // magenta cinematográfico
-        [0.08, 0.86, 0.98], // cian eléctrico
+        [1.0, 0.78, 0.22], // oro intenso
+        [0.96, 0.28, 0.68], // magenta eléctrico
+        [0.08, 0.88, 1.0], // cian brillante
       ],
       'amber-magenta': [
-        [1.0, 0.56, 0.12], // ámbar fuego
-        [0.95, 0.28, 0.62], // rosa/magenta vivo
-        [0.54, 0.36, 1.0], // violeta eléctrico
+        [1.0, 0.55, 0.1], // ámbar vivo
+        [0.98, 0.26, 0.62], // rosa neón
+        [0.56, 0.34, 1.0], // violeta intenso
       ],
       'cyan-emerald': [
-        [0.05, 0.88, 0.98], // cian vivo
-        [0.1, 0.92, 0.62], // esmeralda neón
-        [0.96, 0.74, 0.24], // destello dorado
+        [0.05, 0.88, 1.0], // cian eléctrico
+        [0.12, 0.95, 0.62], // esmeralda vivo
+        [1.0, 0.76, 0.22], // oro destello
       ],
     };
 
@@ -270,21 +291,21 @@ function WebGLCardCanvas({
     const startTime = performance.now();
     let smoothPtrX = 0.5;
     let smoothPtrY = 0.5;
-    let smoothActive = 0.5;
+    let smoothActive = 0.55;
 
     const render = (now: number) => {
       const elapsed = (now - startTime) * 0.001;
       const target = pointerRef.current;
 
-      const autoX = 0.5 + Math.cos(elapsed * 0.75 + seed) * 0.32;
-      const autoY = 0.5 + Math.sin(elapsed * 0.62 + seed) * 0.28;
+      const autoX = 0.5 + Math.cos(elapsed * 0.85 + seed) * 0.34;
+      const autoY = 0.5 + Math.sin(elapsed * 0.72 + seed) * 0.3;
       const goalX = target.active > 0 ? target.x : autoX;
       const goalY = target.active > 0 ? target.y : autoY;
-      const goalActive = target.active > 0 ? 1 : 0.55;
+      const goalActive = target.active > 0 ? 1 : 0.6;
 
-      smoothPtrX += (goalX - smoothPtrX) * 0.1;
-      smoothPtrY += (goalY - smoothPtrY) * 0.1;
-      smoothActive += (goalActive - smoothActive) * 0.1;
+      smoothPtrX += (goalX - smoothPtrX) * 0.12;
+      smoothPtrY += (goalY - smoothPtrY) * 0.12;
+      smoothActive += (goalActive - smoothActive) * 0.12;
 
       gl.useProgram(program);
       gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
@@ -351,9 +372,17 @@ function Card3DWrapper({
 }: Card3DWrapperProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const pointerRef = useRef<PointerState>({ x: 0.5, y: 0.5, active: 0 });
-  const [motionState, setMotionState] = useState({
-    rx: 0,
-    ry: 0,
+
+  // Valores físicos con resorte para inclinación 3D fluida
+  const rawX = useMotionValue(0);
+  const rawY = useMotionValue(0);
+  const springX = useSpring(rawX, { stiffness: 260, damping: 20, mass: 0.6 });
+  const springY = useSpring(rawY, { stiffness: 260, damping: 20, mass: 0.6 });
+
+  const rotateX = useTransform(springY, [-0.5, 0.5], [15, -15]);
+  const rotateY = useTransform(springX, [-0.5, 0.5], [-17, 17]);
+
+  const [parallax, setParallax] = useState({
     px: 0,
     py: 0,
     gx: 50,
@@ -364,12 +393,12 @@ function Card3DWrapper({
   const updateFromNormalized = (nx: number, ny: number) => {
     const clampedX = Math.min(1, Math.max(0, nx));
     const clampedY = Math.min(1, Math.max(0, ny));
+    rawX.set(clampedX - 0.5);
+    rawY.set(clampedY - 0.5);
     pointerRef.current = { x: clampedX, y: clampedY, active: 1 };
-    setMotionState({
-      rx: Number(((0.5 - clampedY) * 14).toFixed(2)),
-      ry: Number(((clampedX - 0.5) * 16).toFixed(2)),
-      px: Number(((clampedX - 0.5) * 14).toFixed(2)),
-      py: Number(((clampedY - 0.5) * 12).toFixed(2)),
+    setParallax({
+      px: Number(((clampedX - 0.5) * 18).toFixed(2)),
+      py: Number(((clampedY - 0.5) * 14).toFixed(2)),
       gx: Math.round(clampedX * 100),
       gy: Math.round(clampedY * 100),
       active: true,
@@ -388,11 +417,11 @@ function Card3DWrapper({
   };
 
   const handleLeave = () => {
+    rawX.set(0);
+    rawY.set(0);
     pointerRef.current.active = 0;
-    setMotionState((prev) => ({
+    setParallax((prev) => ({
       ...prev,
-      rx: 0,
-      ry: 0,
       px: 0,
       py: 0,
       active: false,
@@ -402,64 +431,79 @@ function Card3DWrapper({
   const resolvedChildren =
     typeof children === 'function'
       ? children({
-          px: motionState.px,
-          py: motionState.py,
-          active: motionState.active,
+          px: parallax.px,
+          py: parallax.py,
+          active: parallax.active,
         })
       : children;
 
-  const auraGlowClass =
+  const conicStops =
     theme === 'cyan-emerald'
-      ? 'from-cyan-400/35 via-emerald-400/25 to-amber-300/30'
+      ? 'from-cyan-400 via-emerald-400 via-amber-300 via-pink-500 to-cyan-400'
       : theme === 'amber-magenta'
-      ? 'from-amber-400/35 via-pink-500/25 to-violet-500/30'
-      : 'from-[#F2CE6B]/40 via-pink-500/22 to-cyan-400/32';
+      ? 'from-amber-400 via-pink-500 via-violet-500 via-cyan-400 to-amber-400'
+      : 'from-[#F2CE6B] via-pink-500 via-cyan-400 via-emerald-400 to-[#F2CE6B]';
 
   const spotlightColor =
     theme === 'cyan-emerald'
-      ? 'rgba(34, 211, 238, 0.24)'
+      ? 'rgba(34, 211, 238, 0.28)'
       : theme === 'amber-magenta'
-      ? 'rgba(244, 114, 182, 0.24)'
-      : 'rgba(242, 206, 107, 0.26)';
+      ? 'rgba(244, 114, 182, 0.28)'
+      : 'rgba(242, 206, 107, 0.30)';
 
   return (
     <motion.div
       ref={cardRef}
-      initial={{ opacity: 0, y: 18, scale: 0.97 }}
+      initial={{ opacity: 0, y: 22, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.36, delay, ease: [0.22, 1, 0.36, 1] }}
-      whileHover={{ y: -5 }}
-      whileTap={{ scale: 0.975 }}
+      transition={{ duration: 0.42, delay, ease: [0.22, 1, 0.36, 1] }}
+      whileHover={{ y: -7, scale: 1.015 }}
+      whileTap={{ scale: 0.97 }}
       onMouseMove={handleMove}
       onMouseLeave={handleLeave}
       onClick={onClick}
       style={{
-        perspective: '1000px',
+        perspective: '1100px',
         transformStyle: 'preserve-3d',
-        transform: `rotateX(${motionState.rx}deg) rotateY(${motionState.ry}deg)`,
-        transition: 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
+        rotateX,
+        rotateY,
       }}
       className={`group relative h-full will-change-transform ${
         onClick ? 'cursor-pointer' : ''
       }`}
     >
-      {/* Halo cromático exterior reactivo */}
+      {/* Borde orbital cromático giratorio */}
+      <div className="pointer-events-none absolute -inset-[1.5px] rounded-2xl overflow-hidden opacity-75 group-hover:opacity-100 transition-opacity duration-300">
+        <motion.div
+          animate={{ rotate: 360 }}
+          transition={{ duration: 8 + seed, repeat: Infinity, ease: 'linear' }}
+          className={`w-[220%] h-[220%] -left-[60%] -top-[60%] relative bg-conic ${conicStops} blur-[2px]`}
+        />
+      </div>
+
+      {/* Aura exterior luminosa */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute -inset-[1.5px] rounded-2xl bg-gradient-to-br ${auraGlowClass} opacity-45 group-hover:opacity-100 blur-[5px] transition-opacity duration-300`}
+        className={`pointer-events-none absolute -inset-[3px] rounded-2xl bg-gradient-to-br ${
+          theme === 'cyan-emerald'
+            ? 'from-cyan-400/30 via-emerald-400/20 to-amber-300/25'
+            : theme === 'amber-magenta'
+            ? 'from-amber-400/30 via-pink-500/25 to-violet-500/30'
+            : 'from-[#F2CE6B]/35 via-pink-500/20 to-cyan-400/30'
+        } opacity-45 group-hover:opacity-95 blur-md transition-opacity duration-300`}
       />
 
       <div className="relative h-full overflow-hidden rounded-2xl">
         <WebGLCardCanvas theme={theme} pointerRef={pointerRef} seed={seed} />
 
-        {/* Foco radial colorido que sigue el cursor */}
+        {/* Foco luminoso dinámico siguiendo el puntero */}
         <div
           aria-hidden="true"
           style={{
-            background: `radial-gradient(240px circle at ${motionState.gx}% ${motionState.gy}%, ${spotlightColor}, transparent 72%)`,
+            background: `radial-gradient(250px circle at ${parallax.gx}% ${parallax.gy}%, ${spotlightColor}, transparent 72%)`,
           }}
           className={`pointer-events-none absolute inset-0 z-[4] transition-opacity duration-300 ${
-            motionState.active ? 'opacity-100' : 'opacity-55'
+            parallax.active ? 'opacity-100' : 'opacity-65'
           }`}
         />
 
@@ -825,13 +869,13 @@ const PANEL_SURFACE =
   'rounded-xl bg-[#090a0f] border border-white/10 border-t-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_12px_32px_rgba(0,0,0,0.55)]';
 
 const TOP_CARD_SURFACE =
-  'relative h-full overflow-hidden rounded-2xl bg-[#090a0f]/75 border border-white/15 group-hover:border-white/35 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_14px_30px_rgba(0,0,0,0.65)] transition-colors flex flex-col justify-between';
+  'relative h-full overflow-hidden rounded-2xl bg-[#090a0f]/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_14px_30px_rgba(0,0,0,0.65)] transition-colors flex flex-col justify-between';
 
 const CINEMA_VAULT_SURFACE =
-  'relative h-full overflow-hidden rounded-2xl bg-gradient-to-b from-[#16131c]/80 via-[#0d0b12]/75 to-[#08080c]/85 border border-[#D4AF37]/40 group-hover:border-[#F2CE6B]/80 shadow-[inset_0_1px_0_rgba(212,175,55,0.22),0_18px_42px_rgba(0,0,0,0.75)] transition-all flex flex-col justify-between';
+  'relative h-full overflow-hidden rounded-2xl bg-gradient-to-b from-[#16131c]/85 via-[#0d0b12]/80 to-[#08080c]/90 shadow-[inset_0_1px_0_rgba(212,175,55,0.22),0_18px_42px_rgba(0,0,0,0.75)] transition-all flex flex-col justify-between';
 
 const CINEMA_2027_SURFACE =
-  'relative h-full overflow-hidden rounded-2xl bg-gradient-to-br from-[#18121b]/80 via-[#0e0b13]/75 to-[#08080c]/85 border border-[#D4AF37]/45 group-hover:border-[#F2CE6B]/85 shadow-[inset_0_1px_0_rgba(242,206,107,0.25),0_18px_45px_rgba(0,0,0,0.8)] transition-all flex flex-col justify-between';
+  'relative h-full overflow-hidden rounded-2xl bg-gradient-to-br from-[#18121b]/85 via-[#0e0b13]/80 to-[#08080c]/90 shadow-[inset_0_1px_0_rgba(242,206,107,0.25),0_18px_45px_rgba(0,0,0,0.8)] transition-all flex flex-col justify-between';
 
 function TechnicalTelemetryComponent({
   logs,
@@ -1476,7 +1520,7 @@ function TechnicalTelemetryComponent({
 
   return (
     <section className="space-y-6">
-      {/* FILA 1: AURORAS CROMÁTICAS LÍQUIDAS + FOCO REACTIVO + 3D */}
+      {/* FILA 1: BORDE ORBITAL ANIMADO + SHADER CON CAÚSTICAS + FOCO + SPRING 3D */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
         {/* 1. BÓVEDA ACTIVA */}
         <Card3DWrapper
@@ -1493,7 +1537,11 @@ function TechnicalTelemetryComponent({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-[#F2CE6B] font-bold">
-                      <span className="w-1.5 h-1.5 rounded-full bg-pink-400 shadow-[0_0_8px_rgba(244,114,182,0.9)]" />
+                      <motion.span
+                        animate={{ scale: [1, 1.35, 1], opacity: [0.75, 1, 0.75] }}
+                        transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
+                        className="w-1.5 h-1.5 rounded-full bg-pink-400 shadow-[0_0_8px_rgba(244,114,182,0.95)]"
+                      />
                       Bóveda Activa
                     </span>
                     <span className="font-mono text-[10px] font-semibold text-[#F2CE6B] bg-[#D4AF37]/15 border border-[#D4AF37]/35 px-2 py-0.5 rounded-md group-hover:bg-[#D4AF37]/25 transition-colors shrink-0">
@@ -1501,16 +1549,20 @@ function TechnicalTelemetryComponent({
                     </span>
                   </div>
 
-                  <p
+                  <motion.p
+                    key={stats.totalMovies}
+                    initial={{ scale: 0.9, opacity: 0.7 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ type: 'spring', stiffness: 320, damping: 22 }}
                     style={{
-                      transform: `translate3d(${px * 0.5}px, ${py * 0.4}px, ${
-                        active ? '10px' : '0px'
+                      transform: `translate3d(${px * 0.65}px, ${py * 0.5}px, ${
+                        active ? '14px' : '0px'
                       })`,
                     }}
                     className="text-[46px] sm:text-[44px] font-bold text-white mt-3 tracking-tight tabular-nums leading-none transition-transform duration-150"
                   >
                     {stats.totalMovies}
-                  </p>
+                  </motion.p>
 
                   <p className="font-mono text-xs sm:text-[13px] text-zinc-200 mt-3 tabular-nums">
                     <span className="text-[#F2CE6B] font-semibold">
@@ -1523,21 +1575,32 @@ function TechnicalTelemetryComponent({
                   </p>
                 </div>
 
-                <div className="p-3 rounded-xl bg-gradient-to-br from-[#D4AF37]/20 via-pink-500/15 to-cyan-400/20 border border-white/15 text-[#F2CE6B] shrink-0 group-hover:scale-105 transition-transform">
+                <motion.div
+                  animate={{ rotate: active ? [0, -8, 8, 0] : 0 }}
+                  transition={{ duration: 0.5 }}
+                  style={{
+                    transform: `translate3d(${px * -0.55}px, ${py * -0.55}px, ${
+                      active ? '12px' : '0px'
+                    })`,
+                  }}
+                  className="p-3 rounded-xl bg-gradient-to-br from-[#D4AF37]/25 via-pink-500/20 to-cyan-400/25 border border-white/20 text-[#F2CE6B] shrink-0 transition-transform duration-150"
+                >
                   <Film className="w-5 h-5" />
-                </div>
+                </motion.div>
               </div>
 
               {stats.featuredPosters.length > 0 && (
                 <div className="relative mt-5 pt-3.5 border-t border-white/15 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1 min-w-0">
                     {stats.featuredPosters.map((url, idx) => (
-                      <img
+                      <motion.img
                         key={`${url}-${idx}`}
                         src={url}
                         alt=""
                         loading="lazy"
                         decoding="async"
+                        whileHover={{ y: -4, scale: 1.08 }}
+                        transition={{ type: 'spring', stiffness: 360, damping: 20 }}
                         className="w-7 h-10 rounded-xs object-cover border border-white/20 shrink-0"
                       />
                     ))}
@@ -1555,7 +1618,7 @@ function TechnicalTelemetryComponent({
         <Card3DWrapper
           theme="amber-magenta"
           seed={2.7}
-          delay={0.04}
+          delay={0.05}
           onClick={() => {
             if (!stats.mostWatchedDirector) return;
             setArchiveModal({
@@ -1573,8 +1636,8 @@ function TechnicalTelemetryComponent({
                 {stats.mostWatchedDirector?.bestPoster ? (
                   <div
                     style={{
-                      transform: `translate3d(${px * -0.45}px, ${py * -0.35}px, ${
-                        active ? '10px' : '0px'
+                      transform: `translate3d(${px * -0.55}px, ${py * -0.45}px, ${
+                        active ? '14px' : '0px'
                       })`,
                     }}
                     className="relative shrink-0 transition-transform duration-150"
@@ -1584,11 +1647,15 @@ function TechnicalTelemetryComponent({
                       alt={stats.mostWatchedDirector.bestMovie}
                       loading="lazy"
                       decoding="async"
-                      className="w-17 h-25 sm:w-16 sm:h-24 rounded-lg object-cover border border-white/20 group-hover:scale-[1.03] transition-transform"
+                      className="w-17 h-25 sm:w-16 sm:h-24 rounded-lg object-cover border border-white/20 group-hover:scale-[1.05] transition-transform duration-200"
                     />
-                    <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded bg-zinc-900 border border-pink-400/60 text-amber-300 font-mono text-[10px] font-bold tabular-nums">
+                    <motion.span
+                      animate={{ scale: active ? [1, 1.12, 1] : 1 }}
+                      transition={{ duration: 0.45 }}
+                      className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded bg-zinc-900 border border-pink-400/60 text-amber-300 font-mono text-[10px] font-bold tabular-nums"
+                    >
                       {stats.mostWatchedDirector.count}x
-                    </span>
+                    </motion.span>
                   </div>
                 ) : (
                   <div className="p-3 rounded-lg bg-white/[0.05] border border-white/15 text-amber-300 shrink-0">
@@ -1596,7 +1663,12 @@ function TechnicalTelemetryComponent({
                   </div>
                 )}
 
-                <div className="min-w-0 flex-1">
+                <div
+                  style={{
+                    transform: `translate3d(${px * 0.45}px, ${py * 0.35}px, 0)`,
+                  }}
+                  className="min-w-0 flex-1 transition-transform duration-150"
+                >
                   <div className="flex items-center justify-between gap-1.5">
                     <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-amber-300 font-bold truncate">
                       Director Top
@@ -1634,7 +1706,7 @@ function TechnicalTelemetryComponent({
         <Card3DWrapper
           theme="cyan-emerald"
           seed={4.1}
-          delay={0.08}
+          delay={0.1}
           onClick={() => {
             if (!stats.featuredCastPerson) return;
             setArchiveModal({
@@ -1652,8 +1724,8 @@ function TechnicalTelemetryComponent({
                 {featuredActorImage ? (
                   <div
                     style={{
-                      transform: `translate3d(${px * -0.45}px, ${py * -0.35}px, ${
-                        active ? '10px' : '0px'
+                      transform: `translate3d(${px * -0.55}px, ${py * -0.45}px, ${
+                        active ? '14px' : '0px'
                       })`,
                     }}
                     className="relative shrink-0 transition-transform duration-150"
@@ -1663,12 +1735,16 @@ function TechnicalTelemetryComponent({
                       alt={stats.featuredCastPerson?.name || 'Intérprete'}
                       loading="lazy"
                       decoding="async"
-                      className="w-17 h-25 sm:w-16 sm:h-24 rounded-lg object-cover border border-white/20 group-hover:scale-[1.03] transition-transform"
+                      className="w-17 h-25 sm:w-16 sm:h-24 rounded-lg object-cover border border-white/20 group-hover:scale-[1.05] transition-transform duration-200"
                     />
                     {stats.featuredCastPerson && (
-                      <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded bg-zinc-900 border border-cyan-400/60 text-cyan-300 font-mono text-[10px] font-bold tabular-nums">
+                      <motion.span
+                        animate={{ scale: active ? [1, 1.12, 1] : 1 }}
+                        transition={{ duration: 0.45 }}
+                        className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded bg-zinc-900 border border-cyan-400/60 text-cyan-300 font-mono text-[10px] font-bold tabular-nums"
+                      >
                         {stats.featuredCastPerson.count}x
-                      </span>
+                      </motion.span>
                     )}
                   </div>
                 ) : (
@@ -1681,7 +1757,12 @@ function TechnicalTelemetryComponent({
                   </div>
                 )}
 
-                <div className="min-w-0 flex-1">
+                <div
+                  style={{
+                    transform: `translate3d(${px * 0.45}px, ${py * 0.35}px, 0)`,
+                  }}
+                  className="min-w-0 flex-1 transition-transform duration-150"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-1">
                     <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-cyan-300 font-bold">
                       {castTitleLabel}
@@ -1736,15 +1817,24 @@ function TechnicalTelemetryComponent({
         </Card3DWrapper>
 
         {/* 4. GÉNERO DOMINANTE */}
-        <Card3DWrapper theme="amber-magenta" seed={5.5} delay={0.12}>
-          {() => (
+        <Card3DWrapper theme="amber-magenta" seed={5.5} delay={0.15}>
+          {({ px, py, active }) => (
             <div
               className={`${TOP_CARD_SURFACE} min-h-[232px] sm:min-h-[256px] p-6 xl:p-5`}
             >
               <div className="relative flex items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
+                <div
+                  style={{
+                    transform: `translate3d(${px * 0.45}px, ${py * 0.35}px, 0)`,
+                  }}
+                  className="min-w-0 flex-1 transition-transform duration-150"
+                >
                   <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-pink-300 font-bold">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                    <motion.span
+                      animate={{ scale: [1, 1.35, 1], opacity: [0.75, 1, 0.75] }}
+                      transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+                      className="w-1.5 h-1.5 rounded-full bg-amber-400"
+                    />
                     Género Dominante
                   </span>
 
@@ -1765,18 +1855,24 @@ function TechnicalTelemetryComponent({
                   </p>
                 </div>
 
-                <div className="p-3 rounded-lg bg-white/[0.05] border border-white/15 text-amber-300 shrink-0 group-hover:scale-105 transition-transform">
+                <motion.div
+                  animate={{ rotate: active ? [0, 8, -8, 0] : 0 }}
+                  transition={{ duration: 0.5 }}
+                  className="p-3 rounded-lg bg-white/[0.05] border border-white/15 text-amber-300 shrink-0"
+                >
                   <Tags className="w-5 h-5" />
-                </div>
+                </motion.div>
               </div>
 
               <div className="relative mt-5 pt-3.5 border-t border-white/12 space-y-2">
                 <div className="h-2 w-full rounded-full bg-zinc-900 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-amber-400 via-pink-500 to-violet-400 transition-all duration-500"
-                    style={{
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{
                       width: `${Math.min(100, stats.favoriteGenre?.pct ?? 0)}%`,
                     }}
+                    transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
+                    className="h-full rounded-full bg-gradient-to-r from-amber-400 via-pink-500 to-cyan-400"
                   />
                 </div>
                 <div className="flex justify-between font-mono text-[10px] uppercase tracking-wider text-zinc-400 font-semibold tabular-nums">
@@ -1792,7 +1888,7 @@ function TechnicalTelemetryComponent({
         <Card3DWrapper
           theme="gold-prism"
           seed={6.9}
-          delay={0.16}
+          delay={0.2}
           onClick={() => setCycle2027ModalOpen(true)}
         >
           {({ px, py, active }) => (
@@ -1803,7 +1899,11 @@ function TechnicalTelemetryComponent({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-1.5">
                     <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#F2CE6B] font-bold truncate">
-                      <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.9)] shrink-0" />
+                      <motion.span
+                        animate={{ scale: [1, 1.35, 1], opacity: [0.75, 1, 0.75] }}
+                        transition={{ duration: 1.9, repeat: Infinity, ease: 'easeInOut' }}
+                        className="w-1.5 h-1.5 rounded-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.95)] shrink-0"
+                      />
                       Películas 2027
                     </span>
                     <button
@@ -1818,16 +1918,20 @@ function TechnicalTelemetryComponent({
                     </button>
                   </div>
 
-                  <p
+                  <motion.p
+                    key={cycle2027Stats.count}
+                    initial={{ scale: 0.9, opacity: 0.7 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ type: 'spring', stiffness: 320, damping: 22 }}
                     style={{
-                      transform: `translate3d(${px * 0.5}px, ${py * 0.4}px, ${
-                        active ? '10px' : '0px'
+                      transform: `translate3d(${px * 0.65}px, ${py * 0.5}px, ${
+                        active ? '14px' : '0px'
                       })`,
                     }}
                     className="text-[46px] sm:text-[44px] font-bold text-white mt-3 tracking-tight tabular-nums leading-none transition-transform duration-150"
                   >
                     {cycle2027Stats.count}
-                  </p>
+                  </motion.p>
 
                   <p className="font-mono text-xs sm:text-[13px] text-zinc-200 mt-3 tabular-nums">
                     Prom. dur.:{' '}
@@ -1847,9 +1951,18 @@ function TechnicalTelemetryComponent({
                   </p>
                 </div>
 
-                <div className="p-3 rounded-xl bg-gradient-to-br from-[#D4AF37]/20 via-pink-500/15 to-cyan-400/20 border border-white/15 text-[#F2CE6B] shrink-0 group-hover:scale-105 transition-transform">
+                <motion.div
+                  animate={{ rotate: active ? [0, -8, 8, 0] : 0 }}
+                  transition={{ duration: 0.5 }}
+                  style={{
+                    transform: `translate3d(${px * -0.55}px, ${py * -0.55}px, ${
+                      active ? '12px' : '0px'
+                    })`,
+                  }}
+                  className="p-3 rounded-xl bg-gradient-to-br from-[#D4AF37]/25 via-pink-500/20 to-cyan-400/25 border border-white/20 text-[#F2CE6B] shrink-0 transition-transform duration-150"
+                >
                   <ReelIcon className="w-5 h-5" />
-                </div>
+                </motion.div>
               </div>
 
               <div className="relative mt-5 pt-3.5 border-t border-white/15 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.15em] text-[#E6C767]/90">
