@@ -8,6 +8,7 @@ import { cinemaAudio } from '@/lib/cinemaAudio';
 import ImportJsonButton from '@/components/ImportJsonButton';
 import EditingSuiteLab from '@/components/EditingSuiteLab';
 import FilmstripReel from '@/components/FilmstripReel';
+import AmbientScorePlayer from '@/components/AmbientScorePlayer';
 import {
   WatchLogEntry,
   YearMovieInput,
@@ -414,6 +415,8 @@ export default function DashboardPage() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <AmbientScorePlayer />
+
             <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/70 border border-white/10 font-mono text-[11px]">
               <span className="text-zinc-500">TC</span>
               <span className="text-amber-300 font-bold tabular-nums">
