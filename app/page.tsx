@@ -12,6 +12,7 @@ import {
   WatchLogEntry,
   YearMovieInput,
   getTechnicalScore,
+  isCycle2027Entry,
 } from '@/types/vault';
 import TechnicalTelemetry from '@/components/TechnicalTelemetry';
 import VaultCatalog from '@/components/VaultCatalog';
@@ -32,7 +33,25 @@ import {
   Pencil,
 } from 'lucide-react';
 
-const CYCLE_2027_STORAGE_KEY = 'cine_cycle_2027_entries_v1';
+function isCycle2027Record(entry: WatchLogEntry): boolean {
+  return (
+    isCycle2027Entry(entry) ||
+    Boolean(entry.personal_note?.startsWith('[CYCLE_2027]'))
+  );
+}
+
+function hydrateCycle2027Log(entry: WatchLogEntry): WatchLogEntry {
+  if (!entry.personal_note?.startsWith('[CYCLE_2027]')) {
+    return entry;
+  }
+  const noteMatch = entry.personal_note.match(/Nota:\s*([0-9]+(?:\.[0-9]+)?)/i);
+  const parsedRating = noteMatch ? Number(noteMatch[1]) : entry.cinematography;
+  return {
+    ...entry,
+    archive_bucket: 'CYCLE_2027',
+    year_rating: Number.isNaN(parsedRating) ? entry.cinematography : parsedRating,
+  };
+}
 
 export default function DashboardPage() {
   const [logs, setLogs] = useState<WatchLogEntry[]>([]);
@@ -75,12 +94,13 @@ export default function DashboardPage() {
       .order('created_at', { ascending: false });
 
     if (!error && data) {
-      const typed = data as unknown as WatchLogEntry[];
+      const typed = (data as unknown as WatchLogEntry[]).map(hydrateCycle2027Log);
       setLogs(typed);
+      const mainVault = typed.filter((item) => !isCycle2027Record(item));
       setSelectedId((prev) =>
-        prev && typed.some((item) => item.id === prev)
+        prev && mainVault.some((item) => item.id === prev)
           ? prev
-          : typed[0]?.id || null
+          : mainVault[0]?.id || null
       );
     }
     setLoading(false);
@@ -92,9 +112,12 @@ export default function DashboardPage() {
 
   const handleAddYearMovie = useCallback(
     async (input: YearMovieInput) => {
-      const clampedRating = Number(
-        Math.min(10, Math.max(0, Number(input.rating) || 0)).toFixed(1)
-      );
+      const rawRating = Number(input.rating);
+      const safeFloatRating = Number.isNaN(rawRating)
+        ? 8.0
+        : Number(Math.min(10, Math.max(1, rawRating)).toFixed(1));
+      const axisInt = Math.min(10, Math.max(1, Math.round(safeFloatRating)));
+
       const watchedDate =
         input.watchedAt || `2027-${new Date().toISOString().slice(5, 10)}`;
 
@@ -102,38 +125,44 @@ export default function DashboardPage() {
         data: { user },
       } = await supabase.auth.getUser();
 
-      let movieId: string | null = null;
-
-      if (input.tmdbId && input.tmdbId > 0) {
-        const { data: existingMovie } = await supabase
-          .from('movies')
-          .select('id, runtime')
-          .eq('tmdb_id', input.tmdbId)
-          .maybeSingle();
-
-        if (existingMovie?.id) {
-          movieId = existingMovie.id;
-          if (
-            input.runtime &&
-            input.runtime > 0 &&
-            existingMovie.runtime !== input.runtime
-          ) {
-            await supabase
-              .from('movies')
-              .update({ runtime: input.runtime })
-              .eq('id', existingMovie.id);
-          }
-        }
+      if (!user?.id) {
+        console.error('[CYCLE_2027] No hay sesión activa en Supabase.');
+        return;
       }
 
-      if (!movieId) {
+      let movieId: string | null = null;
+      const validTmdbId =
+        typeof input.tmdbId === 'number' && input.tmdbId > 0
+          ? input.tmdbId
+          : -Math.floor((Date.now() % 900000000) + 100000000);
+
+      const { data: existingMovie } = await supabase
+        .from('movies')
+        .select('id, runtime')
+        .eq('tmdb_id', validTmdbId)
+        .maybeSingle();
+
+      if (existingMovie?.id) {
+        movieId = existingMovie.id;
+        if (
+          input.runtime &&
+          input.runtime > 0 &&
+          existingMovie.runtime !== input.runtime
+        ) {
+          await supabase
+            .from('movies')
+            .update({ runtime: input.runtime })
+            .eq('id', existingMovie.id);
+        }
+      } else {
         const { data: insertedMovie, error: movieError } = await supabase
           .from('movies')
           .insert({
-            tmdb_id: input.tmdbId && input.tmdbId > 0 ? input.tmdbId : null,
+            tmdb_id: validTmdbId,
             title: input.title.trim(),
             release_year: input.releaseYear ?? 2027,
-            director: input.director ?? null,
+            director: input.director ?? 'Desconocido',
+            cinematographer: 'No acreditado',
             poster_url: input.posterUrl ?? null,
             runtime: input.runtime ?? null,
           })
@@ -141,30 +170,41 @@ export default function DashboardPage() {
           .single();
 
         if (movieError || !insertedMovie?.id) {
+          console.error('[CYCLE_2027] Error en movies:', {
+            message: movieError?.message,
+            details: movieError?.details,
+            code: movieError?.code,
+          });
           return;
         }
         movieId = insertedMovie.id;
       }
 
       const { error: logError } = await supabase.from('watch_logs').insert({
-        user_id: user?.id,
+        user_id: user.id,
         movie_id: movieId,
         watched_at: watchedDate,
         format: input.format || 'Cine',
         rewatch: false,
-        cinematography: clampedRating,
-        screenplay: clampedRating,
-        sound: clampedRating,
-        direction: clampedRating,
-        pacing: clampedRating,
-        year_rating: clampedRating,
-        archive_bucket: 'CYCLE_2027',
+        cinematography: axisInt,
+        screenplay: axisInt,
+        sound: axisInt,
+        direction: axisInt,
+        pacing: axisInt,
+        personal_note: `[CYCLE_2027] Nota: ${safeFloatRating.toFixed(1)}`,
       });
 
-      if (!logError) {
-        cinemaAudio.playSprocketTick();
-        await fetchLogs();
+      if (logError) {
+        console.error('[CYCLE_2027] Error en watch_logs:', {
+          message: logError.message,
+          details: logError.details,
+          code: logError.code,
+        });
+        return;
       }
+
+      cinemaAudio.playSprocketTick();
+      await fetchLogs();
     },
     [supabase, fetchLogs]
   );
@@ -179,22 +219,8 @@ export default function DashboardPage() {
       if (!error) {
         cinemaAudio.playSlateSnap();
         setLogs((prev) => prev.filter((item) => item.id !== entryId));
-        if (typeof window !== 'undefined') {
-          try {
-            const raw = window.localStorage.getItem(CYCLE_2027_STORAGE_KEY);
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              if (Array.isArray(parsed)) {
-                window.localStorage.setItem(
-                  CYCLE_2027_STORAGE_KEY,
-                  JSON.stringify(parsed.filter((item) => item?.id !== entryId))
-                );
-              }
-            }
-          } catch {
-            // Ignorar errores de almacenamiento local
-          }
-        }
+      } else {
+        console.error('[CYCLE_2027] Error eliminando en watch_logs:', error.message);
       }
     },
     [supabase]
@@ -215,7 +241,8 @@ export default function DashboardPage() {
       setLogs((prev) => {
         const next = prev.filter((item) => item.id !== id);
         if (selectedId === id) {
-          setSelectedId(next[0]?.id || null);
+          const nextMain = next.filter((item) => !isCycle2027Record(item));
+          setSelectedId(nextMain[0]?.id || null);
         }
         return next;
       });
@@ -228,19 +255,24 @@ export default function DashboardPage() {
     setActiveTab(tab);
   };
 
-  const selectedLog = useMemo(
-    () => logs.find((item) => item.id === selectedId) || null,
-    [logs, selectedId]
+  const vaultLogs = useMemo(
+    () => logs.filter((item) => !isCycle2027Record(item)),
+    [logs]
   );
 
-  const recentLogs = useMemo(() => logs.slice(0, 4), [logs]);
+  const selectedLog = useMemo(
+    () => vaultLogs.find((item) => item.id === selectedId) || null,
+    [vaultLogs, selectedId]
+  );
+
+  const recentLogs = useMemo(() => vaultLogs.slice(0, 4), [vaultLogs]);
 
   const existingTmdbIds = useMemo(
     () =>
-      logs
+      vaultLogs
         .map((l) => l.movies?.tmdb_id)
         .filter((id): id is number => typeof id === 'number'),
-    [logs]
+    [vaultLogs]
   );
 
   const openRegisterModal = () => {
@@ -348,7 +380,7 @@ export default function DashboardPage() {
                       : 'bg-white/10 text-zinc-300'
                   }`}
                 >
-                  {logs.length}
+                  {vaultLogs.length}
                 </span>
               </button>
             </nav>
@@ -407,7 +439,7 @@ export default function DashboardPage() {
           </div>
         ) : activeTab === 'vault' ? (
           <VaultCatalog
-            logs={logs}
+            logs={vaultLogs}
             selectedId={selectedId}
             onSelectLog={setSelectedId}
             onEditLog={openEditModal}
@@ -425,18 +457,18 @@ export default function DashboardPage() {
             />
 
             <FilmstripReel
-              logs={logs}
+              logs={vaultLogs}
               selectedId={selectedId}
               onSelectLog={setSelectedId}
             />
 
             <EditingSuiteLab
-              logs={logs}
+              logs={vaultLogs}
               selectedLog={selectedLog}
               onSelectLog={setSelectedId}
             />
 
-            {logs.length > 0 && (
+            {vaultLogs.length > 0 && (
               <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 <div className="lg:col-span-7 space-y-4">
                   <div className="flex items-center justify-between">
@@ -455,7 +487,7 @@ export default function DashboardPage() {
                       onClick={() => switchTab('vault')}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 font-mono text-xs text-cyan-300 font-semibold transition cursor-pointer"
                     >
-                      <span>Ver todos en Bóveda ({logs.length})</span>
+                      <span>Ver todos en Bóveda ({vaultLogs.length})</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
