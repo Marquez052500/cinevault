@@ -244,49 +244,27 @@ async function fetchTmdbMovieDetailById(
 ): Promise<TmdbCandidate | null> {
   if (!tmdbId) return null;
 
-  const apiKey = process.env.NEXT_PUBLIC_TMDB_API_KEY;
-  const readToken = process.env.NEXT_PUBLIC_TMDB_READ_ACCESS_TOKEN;
-
-  const url = apiKey
-    ? `https://api.themoviedb.org/3/movie/${tmdbId}?api_key=${encodeURIComponent(
-        apiKey
-      )}&append_to_response=credits&language=es-ES`
-    : readToken
-    ? `https://api.themoviedb.org/3/movie/${tmdbId}?append_to_response=credits&language=es-ES`
-    : '';
-
-  if (!url) return null;
-
-  const headers: HeadersInit =
-    !apiKey && readToken ? { Authorization: `Bearer ${readToken}` } : {};
-
   try {
-    const res = await fetch(url, { headers });
+    const res = await fetch(`/api/tmdb?id=${encodeURIComponent(String(tmdbId))}`);
     if (!res.ok) return null;
     const detail = await res.json();
 
-    const releaseDate =
-      typeof detail?.release_date === 'string' ? detail.release_date : '';
-    const parsedYear =
-      releaseDate.length >= 4 ? Number(releaseDate.slice(0, 4)) : NaN;
-
-    const crew = Array.isArray(detail?.credits?.crew)
-      ? detail.credits.crew
-      : [];
-    const dirObj = crew.find(
-      (person: { job?: string; name?: string }) => person.job === 'Director'
-    );
-
     return {
-      tmdbId,
+      tmdbId: Number(detail?.tmdb_id) || tmdbId,
       title: String(detail?.title || fallbackTitle || ''),
-      releaseYear: !Number.isNaN(parsedYear) ? parsedYear : fallbackYear,
-      posterUrl: resolvePosterUrl(detail?.poster_path) || fallbackPoster,
+      releaseYear:
+        typeof detail?.release_year === 'number'
+          ? detail.release_year
+          : fallbackYear,
+      posterUrl: resolvePosterUrl(detail?.poster_url) || fallbackPoster,
       runtime:
         typeof detail?.runtime === 'number' && detail.runtime > 0
           ? detail.runtime
           : null,
-      director: dirObj?.name || null,
+      director:
+        typeof detail?.director === 'string' && detail.director !== 'Desconocido'
+          ? detail.director
+          : null,
     };
   } catch {
     return null;
@@ -297,113 +275,61 @@ async function searchMovieCandidates(query: string): Promise<TmdbCandidate[]> {
   const cleanQuery = query.trim();
   if (!cleanQuery) return [];
 
-  let baseCandidates: TmdbCandidate[] = [];
-
   try {
-    const localRes = await fetch(
+    const res = await fetch(
       `/api/tmdb?query=${encodeURIComponent(cleanQuery)}`
     );
-    if (localRes.ok) {
-      const data = await localRes.json();
-      const rawList = Array.isArray(data)
-        ? data
-        : Array.isArray(data?.results)
-        ? data.results
-        : [];
-      if (rawList.length > 0) {
-        baseCandidates = rawList
-          .slice(0, 6)
-          .map((item: Record<string, unknown>) => {
-            const yearRaw =
-              typeof item.release_year === 'number'
-                ? item.release_year
-                : typeof item.release_date === 'string' &&
-                  item.release_date.length >= 4
-                ? Number(item.release_date.slice(0, 4))
-                : null;
+    if (!res.ok) return [];
+    const data = await res.json();
+    const rawList = Array.isArray(data)
+      ? data
+      : Array.isArray(data?.results)
+      ? data.results
+      : [];
 
-            return {
-              tmdbId: Number(item.tmdb_id || item.id) || 0,
-              title: String(item.title || item.name || cleanQuery),
-              releaseYear: yearRaw && !Number.isNaN(yearRaw) ? yearRaw : null,
-              posterUrl:
-                resolvePosterUrl(item.poster_url) ||
-                resolvePosterUrl(item.poster_path),
-              runtime:
-                typeof item.runtime === 'number' && item.runtime > 0
-                  ? item.runtime
-                  : null,
-              director: typeof item.director === 'string' ? item.director : null,
-            };
-          });
-      }
-    }
+    const baseCandidates: TmdbCandidate[] = rawList
+      .slice(0, 6)
+      .map((item: Record<string, unknown>) => {
+        const yearRaw =
+          typeof item.release_year === 'number'
+            ? item.release_year
+            : typeof item.release_date === 'string' &&
+              item.release_date.length >= 4
+            ? Number(item.release_date.slice(0, 4))
+            : null;
+
+        return {
+          tmdbId: Number(item.tmdb_id || item.id) || 0,
+          title: String(item.title || item.name || cleanQuery),
+          releaseYear: yearRaw && !Number.isNaN(yearRaw) ? yearRaw : null,
+          posterUrl:
+            resolvePosterUrl(item.poster_url) ||
+            resolvePosterUrl(item.poster_path),
+          runtime:
+            typeof item.runtime === 'number' && item.runtime > 0
+              ? item.runtime
+              : null,
+          director: typeof item.director === 'string' ? item.director : null,
+        };
+      });
+
+    const enriched = await Promise.all(
+      baseCandidates.map(async (cand) => {
+        if (!cand.tmdbId || (cand.runtime && cand.runtime > 0)) return cand;
+        const detail = await fetchTmdbMovieDetailById(
+          cand.tmdbId,
+          cand.title,
+          cand.releaseYear,
+          cand.posterUrl
+        );
+        return detail ? { ...cand, ...detail } : cand;
+      })
+    );
+
+    return enriched;
   } catch {
-    // Continuar a TMDB directo
+    return [];
   }
-
-  if (baseCandidates.length === 0) {
-    const apiKey = process.env.NEXT_PUBLIC_TMDB_API_KEY;
-    const readToken = process.env.NEXT_PUBLIC_TMDB_READ_ACCESS_TOKEN;
-
-    const url = apiKey
-      ? `https://api.themoviedb.org/3/search/movie?api_key=${encodeURIComponent(
-          apiKey
-        )}&query=${encodeURIComponent(cleanQuery)}&language=es-ES`
-      : readToken
-      ? `https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(
-          cleanQuery
-        )}&language=es-ES`
-      : '';
-
-    if (!url) return [];
-
-    const headers: HeadersInit =
-      !apiKey && readToken ? { Authorization: `Bearer ${readToken}` } : {};
-
-    try {
-      const res = await fetch(url, { headers });
-      if (!res.ok) return [];
-      const data = await res.json();
-      const results = Array.isArray(data?.results) ? data.results : [];
-
-      baseCandidates = results
-        .slice(0, 6)
-        .map((item: Record<string, unknown>) => {
-          const releaseDate =
-            typeof item.release_date === 'string' ? item.release_date : '';
-          const parsedYear =
-            releaseDate.length >= 4 ? Number(releaseDate.slice(0, 4)) : NaN;
-
-          return {
-            tmdbId: Number(item.id) || 0,
-            title: String(item.title || cleanQuery),
-            releaseYear: !Number.isNaN(parsedYear) ? parsedYear : null,
-            posterUrl: resolvePosterUrl(item.poster_path),
-            runtime: null,
-            director: null,
-          };
-        });
-    } catch {
-      return [];
-    }
-  }
-
-  // Enriquecer candidatos con runtime real desde /3/movie/{id}
-  const enriched = await Promise.all(
-    baseCandidates.map(async (cand) => {
-      if (!cand.tmdbId || (cand.runtime && cand.runtime > 0)) return cand;
-      const detail = await fetchTmdbMovieDetailById(
-        cand.tmdbId,
-        cand.title,
-        cand.releaseYear,
-        cand.posterUrl
-      );
-      return detail ? { ...cand, ...detail } : cand;
-    })
-  );
-
-  return enriched;
 }
 
 function buildCycle2027Entry(
@@ -1013,24 +939,38 @@ function TechnicalTelemetryComponent({
 
     setIsSaving2027(true);
     try {
+      let candidateData = selectedCandidate2027;
+      if (
+        candidateData?.tmdbId &&
+        (!candidateData.runtime || candidateData.runtime <= 0)
+      ) {
+        const fetched = await fetchTmdbMovieDetailById(
+          candidateData.tmdbId,
+          candidateData.title,
+          candidateData.releaseYear,
+          candidateData.posterUrl
+        );
+        if (fetched) candidateData = fetched;
+      }
+
       const manualRuntime = Number(movieRuntime2027);
       const resolvedRuntime =
         !Number.isNaN(manualRuntime) && manualRuntime > 0
           ? Math.round(manualRuntime)
-          : selectedCandidate2027?.runtime && selectedCandidate2027.runtime > 0
-          ? Math.round(selectedCandidate2027.runtime)
+          : candidateData?.runtime && candidateData.runtime > 0
+          ? Math.round(candidateData.runtime)
           : null;
 
       const payload: YearMovieInput = {
-        title: resolvedTitle,
+        title: candidateData?.title || resolvedTitle,
         rating: Math.min(10, Math.max(0, parsedRating)),
         watchedAt: `2027-${new Date().toISOString().slice(5, 10)}`,
         format: movieFormat2027,
         runtime: resolvedRuntime,
-        posterUrl: selectedCandidate2027?.posterUrl ?? null,
-        tmdbId: selectedCandidate2027?.tmdbId ?? 0,
-        releaseYear: selectedCandidate2027?.releaseYear ?? 2027,
-        director: selectedCandidate2027?.director ?? null,
+        posterUrl: candidateData?.posterUrl ?? null,
+        tmdbId: candidateData?.tmdbId ?? 0,
+        releaseYear: candidateData?.releaseYear ?? 2027,
+        director: candidateData?.director ?? null,
       };
 
       if (onAddYearMovie) {
