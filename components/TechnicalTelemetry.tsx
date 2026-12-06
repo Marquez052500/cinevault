@@ -28,6 +28,8 @@ import {
   Sparkles,
   Clapperboard as ReelIcon,
   Plus,
+  Search,
+  Check,
 } from 'lucide-react';
 
 interface TechnicalTelemetryProps {
@@ -41,6 +43,15 @@ interface ArchiveModalState {
   eyebrow: string;
   title: string;
   items: WatchLogEntry[];
+}
+
+interface TmdbCandidate {
+  tmdbId: number;
+  title: string;
+  releaseYear: number | null;
+  posterUrl: string | null;
+  runtime: number | null;
+  director: string | null;
 }
 
 type CastFilter = 'ALL' | 'FEMALE' | 'MALE';
@@ -213,95 +224,148 @@ function getInitials(name: string): string {
     .toUpperCase();
 }
 
-async function fetchTmdbMovieMeta(title: string): Promise<{
-  posterUrl: string | null;
-  runtime: number | null;
-  tmdbId: number;
-  releaseYear: number | null;
-  director: string | null;
-}> {
-  const apiKey = process.env.NEXT_PUBLIC_TMDB_API_KEY;
-  if (!apiKey) {
-    return {
-      posterUrl: null,
-      runtime: null,
-      tmdbId: 0,
-      releaseYear: null,
-      director: null,
-    };
+function resolvePosterUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  const normalizedPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return `https://image.tmdb.org/t/p/w342${normalizedPath}`;
+}
+
+async function searchMovieCandidates(query: string): Promise<TmdbCandidate[]> {
+  const cleanQuery = query.trim();
+  if (!cleanQuery) return [];
+
+  // 1) Intentar endpoint local si existe en la app
+  try {
+    const localRes = await fetch(
+      `/api/tmdb?query=${encodeURIComponent(cleanQuery)}`
+    );
+    if (localRes.ok) {
+      const data = await localRes.json();
+      const rawList = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.results)
+        ? data.results
+        : [];
+      if (rawList.length > 0) {
+        return rawList.slice(0, 6).map((item: Record<string, unknown>) => {
+          const yearRaw =
+            typeof item.release_year === 'number'
+              ? item.release_year
+              : typeof item.release_date === 'string' &&
+                item.release_date.length >= 4
+              ? Number(item.release_date.slice(0, 4))
+              : null;
+
+          return {
+            tmdbId: Number(item.tmdb_id || item.id) || 0,
+            title: String(item.title || item.name || cleanQuery),
+            releaseYear: yearRaw && !Number.isNaN(yearRaw) ? yearRaw : null,
+            posterUrl:
+              resolvePosterUrl(item.poster_url) ||
+              resolvePosterUrl(item.poster_path),
+            runtime:
+              typeof item.runtime === 'number' && item.runtime > 0
+                ? item.runtime
+                : null,
+            director: typeof item.director === 'string' ? item.director : null,
+          };
+        });
+      }
+    }
+  } catch {
+    // Continuar con consulta directa a TMDB si no existe ruta local
   }
 
-  try {
-    const searchRes = await fetch(
-      `https://api.themoviedb.org/3/search/movie?api_key=${encodeURIComponent(
+  // 2) Consulta directa a TMDB con API Key o Read Access Token
+  const apiKey = process.env.NEXT_PUBLIC_TMDB_API_KEY;
+  const readToken = process.env.NEXT_PUBLIC_TMDB_READ_ACCESS_TOKEN;
+
+  const url = apiKey
+    ? `https://api.themoviedb.org/3/search/movie?api_key=${encodeURIComponent(
         apiKey
-      )}&query=${encodeURIComponent(title)}&language=es-ES`
-    );
-    if (!searchRes.ok) {
+      )}&query=${encodeURIComponent(cleanQuery)}&language=es-ES`
+    : `https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(
+        cleanQuery
+      )}&language=es-ES`;
+
+  const headers: HeadersInit =
+    !apiKey && readToken ? { Authorization: `Bearer ${readToken}` } : {};
+
+  if (!apiKey && !readToken) return [];
+
+  try {
+    const res = await fetch(url, { headers });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const results = Array.isArray(data?.results) ? data.results : [];
+
+    return results.slice(0, 6).map((item: Record<string, unknown>) => {
+      const releaseDate =
+        typeof item.release_date === 'string' ? item.release_date : '';
+      const parsedYear =
+        releaseDate.length >= 4 ? Number(releaseDate.slice(0, 4)) : NaN;
+
       return {
-        posterUrl: null,
+        tmdbId: Number(item.id) || 0,
+        title: String(item.title || cleanQuery),
+        releaseYear: !Number.isNaN(parsedYear) ? parsedYear : null,
+        posterUrl: resolvePosterUrl(item.poster_path),
         runtime: null,
-        tmdbId: 0,
-        releaseYear: null,
         director: null,
       };
-    }
+    });
+  } catch {
+    return [];
+  }
+}
 
-    const searchData = await searchRes.json();
-    const firstMatch = Array.isArray(searchData?.results)
-      ? searchData.results[0]
-      : null;
+async function fetchCandidateDetails(candidate: TmdbCandidate): Promise<TmdbCandidate> {
+  if (!candidate.tmdbId) return candidate;
 
-    if (!firstMatch?.id) {
-      return {
-        posterUrl: null,
-        runtime: null,
-        tmdbId: 0,
-        releaseYear: null,
-        director: null,
-      };
-    }
+  const apiKey = process.env.NEXT_PUBLIC_TMDB_API_KEY;
+  const readToken = process.env.NEXT_PUBLIC_TMDB_READ_ACCESS_TOKEN;
 
-    const detailRes = await fetch(
-      `https://api.themoviedb.org/3/movie/${firstMatch.id}?api_key=${encodeURIComponent(
+  const url = apiKey
+    ? `https://api.themoviedb.org/3/movie/${candidate.tmdbId}?api_key=${encodeURIComponent(
         apiKey
       )}&append_to_response=credits&language=es-ES`
-    );
+    : readToken
+    ? `https://api.themoviedb.org/3/movie/${candidate.tmdbId}?append_to_response=credits&language=es-ES`
+    : '';
 
-    const detailData = detailRes.ok ? await detailRes.json() : firstMatch;
-    const posterPath =
-      detailData?.poster_path || firstMatch?.poster_path || null;
-    const crewList = Array.isArray(detailData?.credits?.crew)
-      ? detailData.credits.crew
+  if (!url) return candidate;
+
+  const headers: HeadersInit =
+    !apiKey && readToken ? { Authorization: `Bearer ${readToken}` } : {};
+
+  try {
+    const res = await fetch(url, { headers });
+    if (!res.ok) return candidate;
+    const detail = await res.json();
+
+    const crew = Array.isArray(detail?.credits?.crew)
+      ? detail.credits.crew
       : [];
-    const directorObj = crewList.find(
+    const dirObj = crew.find(
       (person: { job?: string; name?: string }) => person.job === 'Director'
     );
-    const yearStr =
-      typeof (detailData?.release_date || firstMatch?.release_date) === 'string'
-        ? (detailData?.release_date || firstMatch?.release_date).slice(0, 4)
-        : '';
 
     return {
-      posterUrl: posterPath
-        ? `https://image.tmdb.org/t/p/w342${posterPath}`
-        : null,
+      ...candidate,
+      posterUrl:
+        resolvePosterUrl(detail?.poster_path) || candidate.posterUrl || null,
       runtime:
-        typeof detailData?.runtime === 'number' && detailData.runtime > 0
-          ? detailData.runtime
-          : null,
-      tmdbId: Number(firstMatch.id) || 0,
-      releaseYear: yearStr ? Number(yearStr) || null : null,
-      director: directorObj?.name || null,
+        typeof detail?.runtime === 'number' && detail.runtime > 0
+          ? detail.runtime
+          : candidate.runtime,
+      director: dirObj?.name || candidate.director || null,
     };
   } catch {
-    return {
-      posterUrl: null,
-      runtime: null,
-      tmdbId: 0,
-      releaseYear: null,
-      director: null,
-    };
+    return candidate;
   }
 }
 
@@ -413,19 +477,23 @@ function TechnicalTelemetryComponent({
   const [local2027Entries, setLocal2027Entries] = useState<WatchLogEntry[]>(
     []
   );
-  const [movieTitle2027, setMovieTitle2027] = useState('');
+  const [searchQuery2027, setSearchQuery2027] = useState('');
+  const [candidates2027, setCandidates2027] = useState<TmdbCandidate[]>([]);
+  const [selectedCandidate2027, setSelectedCandidate2027] =
+    useState<TmdbCandidate | null>(null);
+  const [isSearching2027, setIsSearching2027] = useState(false);
+  const [hasSearched2027, setHasSearched2027] = useState(false);
+
   const [movieRuntime2027, setMovieRuntime2027] = useState('');
   const [movieRating2027, setMovieRating2027] = useState('8.0');
   const [movieFormat2027, setMovieFormat2027] = useState<WatchFormat>('Cine');
   const [isSaving2027, setIsSaving2027] = useState(false);
 
-  // Bóveda histórica (665 rollos): excluye por completo las entradas de 2027
   const vaultLogs = useMemo(
     () => logs.filter((entry) => !isCycle2027Entry(entry)),
     [logs]
   );
 
-  // Películas del ciclo 2027: aisladas de la bóveda histórica y de 2026
   const cycle2027Logs = useMemo(() => {
     const external2027 = logs.filter((entry) => isCycle2027Entry(entry));
     const existingIds = new Set(external2027.map((item) => item.id));
@@ -436,7 +504,6 @@ function TechnicalTelemetryComponent({
     return merged.sort((a, b) => b.created_at.localeCompare(a.created_at));
   }, [logs, local2027Entries]);
 
-  // Promedio en minutos y total de horas exclusivos del ciclo 2027
   const cycle2027Stats = useMemo(() => {
     const count = cycle2027Logs.length;
     if (count === 0) {
@@ -859,31 +926,55 @@ function TechnicalTelemetryComponent({
     });
   };
 
-  const handleCreate2027Entry = async (e: FormEvent) => {
+  const handleSearch2027 = async () => {
+    const clean = searchQuery2027.trim();
+    if (!clean) return;
+    setIsSearching2027(true);
+    setHasSearched2027(true);
+    setSelectedCandidate2027(null);
+    try {
+      const list = await searchMovieCandidates(clean);
+      setCandidates2027(list);
+    } finally {
+      setIsSearching2027(false);
+    }
+  };
+
+  const handleSelectCandidate2027 = async (candidate: TmdbCandidate) => {
+    setSelectedCandidate2027(candidate);
+    const detailed = await fetchCandidateDetails(candidate);
+    setSelectedCandidate2027(detailed);
+    if (detailed.runtime && detailed.runtime > 0 && !movieRuntime2027) {
+      setMovieRuntime2027(String(detailed.runtime));
+    }
+  };
+
+  const handleConfirm2027Entry = async (e: FormEvent) => {
     e.preventDefault();
-    const cleanTitle = movieTitle2027.trim();
+    const resolvedTitle = (
+      selectedCandidate2027?.title || searchQuery2027
+    ).trim();
     const parsedRating = Number(movieRating2027);
-    if (!cleanTitle || Number.isNaN(parsedRating)) return;
+    if (!resolvedTitle || Number.isNaN(parsedRating)) return;
 
     setIsSaving2027(true);
     try {
-      const meta = await fetchTmdbMovieMeta(cleanTitle);
       const manualRuntime = Number(movieRuntime2027);
       const resolvedRuntime =
         !Number.isNaN(manualRuntime) && manualRuntime > 0
           ? Math.round(manualRuntime)
-          : meta.runtime ?? 120;
+          : selectedCandidate2027?.runtime ?? 120;
 
       const payload: YearMovieInput = {
-        title: cleanTitle,
+        title: resolvedTitle,
         rating: Math.min(10, Math.max(0, parsedRating)),
         watchedAt: `2027-${new Date().toISOString().slice(5, 10)}`,
         format: movieFormat2027,
         runtime: resolvedRuntime,
-        posterUrl: meta.posterUrl,
-        tmdbId: meta.tmdbId,
-        releaseYear: meta.releaseYear ?? 2027,
-        director: meta.director,
+        posterUrl: selectedCandidate2027?.posterUrl ?? null,
+        tmdbId: selectedCandidate2027?.tmdbId ?? 0,
+        releaseYear: selectedCandidate2027?.releaseYear ?? 2027,
+        director: selectedCandidate2027?.director ?? null,
       };
 
       if (onAddYearMovie) {
@@ -895,7 +986,10 @@ function TechnicalTelemetryComponent({
         ]);
       }
 
-      setMovieTitle2027('');
+      setSearchQuery2027('');
+      setCandidates2027([]);
+      setSelectedCandidate2027(null);
+      setHasSearched2027(false);
       setMovieRuntime2027('');
       setMovieRating2027('8.0');
     } finally {
@@ -934,7 +1028,7 @@ function TechnicalTelemetryComponent({
     <section className="space-y-6">
       {/* FILA 1: BÓVEDA (ESTÉTICA CINEMA GOLD) + TARJETAS + PELÍCULAS 2027 (ESTÉTICA CINEMA GOLD) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
-        {/* 1. BÓVEDA ACTIVA (665 ROLLOS — ESTÉTICA CINEMATOGRÁFICA PREMIUM) */}
+        {/* 1. BÓVEDA ACTIVA */}
         <div className="group">
           <motion.div
             initial={{ opacity: 0, y: 12 }}
@@ -1238,7 +1332,7 @@ function TechnicalTelemetryComponent({
           </motion.div>
         </div>
 
-        {/* 5. PELÍCULAS 2027 (PROMEDIO EN MINUTOS + HORAS TOTALES FUERA DE LOS 665 ROLLOS) */}
+        {/* 5. PELÍCULAS 2027 */}
         <div className="group">
           <motion.div
             initial={{ opacity: 0, y: 12 }}
@@ -1311,7 +1405,6 @@ function TechnicalTelemetryComponent({
 
       {/* FILA 2: CUADRÍCULA 2x2 DE DURACIÓN + RANKINGS + GÉNEROS, PAÍSES Y DÉCADAS */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Columna Izquierda: Cuadrícula 2x2 + Ejes Técnicos + Años */}
         <div className={`${PANEL_SURFACE} lg:col-span-4 p-5 flex flex-col justify-between space-y-5`}>
           <div className="space-y-5">
             <div className="flex items-center justify-between">
@@ -1324,9 +1417,7 @@ function TechnicalTelemetryComponent({
               </span>
             </div>
 
-            {/* CUADRÍCULA 2x2 */}
             <div className="grid grid-cols-2 gap-2.5">
-              {/* 1. Película más larga */}
               <div className="rounded-lg bg-white/[0.025] border border-white/8 p-3 flex flex-col justify-between min-h-[100px]">
                 <p className="font-mono text-[9px] uppercase tracking-wider text-amber-300 font-bold flex items-center gap-1">
                   <Hourglass className="w-3 h-3 shrink-0" /> Más Larga
@@ -1349,7 +1440,6 @@ function TechnicalTelemetryComponent({
                 )}
               </div>
 
-              {/* 2. Película más corta */}
               <div className="rounded-lg bg-white/[0.025] border border-white/8 p-3 flex flex-col justify-between min-h-[100px]">
                 <p className="font-mono text-[9px] uppercase tracking-wider text-cyan-300 font-bold flex items-center gap-1">
                   <Sparkles className="w-3 h-3 shrink-0" /> Más Corta
@@ -1372,7 +1462,6 @@ function TechnicalTelemetryComponent({
                 )}
               </div>
 
-              {/* 3. Duración promedio */}
               <div className="rounded-lg bg-white/[0.025] border border-white/8 p-3 flex flex-col justify-between min-h-[82px]">
                 <p className="font-mono text-[9px] uppercase tracking-wider text-zinc-400 flex items-center gap-1">
                   <Clock className="w-3 h-3 text-cyan-400 shrink-0" /> Duración Prom.
@@ -1385,7 +1474,6 @@ function TechnicalTelemetryComponent({
                 </p>
               </div>
 
-              {/* 4. Rewatch */}
               <div className="rounded-lg bg-white/[0.025] border border-white/8 p-3 flex flex-col justify-between min-h-[82px]">
                 <p className="font-mono text-[9px] uppercase tracking-wider text-zinc-400 flex items-center gap-1">
                   <Repeat className="w-3 h-3 text-amber-400 shrink-0" /> Rewatch
@@ -1399,7 +1487,6 @@ function TechnicalTelemetryComponent({
               </div>
             </div>
 
-            {/* Ejes técnicos */}
             <div className="space-y-3 pt-1">
               <div className="flex items-center justify-between font-mono text-[10px] text-zinc-400">
                 <span>PROMEDIO POR EJE TÉCNICO</span>
@@ -1455,7 +1542,6 @@ function TechnicalTelemetryComponent({
           </div>
         </div>
 
-        {/* Columna Central: Ranking Directores + DoP + Elenco Más Repetido */}
         <div className={`${PANEL_SURFACE} lg:col-span-4 p-5 space-y-5`}>
           <div>
             <div className="flex items-center justify-between mb-3">
@@ -1615,7 +1701,6 @@ function TechnicalTelemetryComponent({
           </div>
         </div>
 
-        {/* Columna Derecha: Géneros + Geografía + Décadas Interactivas */}
         <div className={`${PANEL_SURFACE} lg:col-span-4 p-5 space-y-5`}>
           <div>
             <div className="flex items-center justify-between mb-3">
@@ -1793,7 +1878,7 @@ function TechnicalTelemetryComponent({
         </div>
       </div>
 
-      {/* MODAL PELÍCULAS 2027 (PROMEDIO EN MINUTOS + TOTAL DE HORAS + PÓSTER) */}
+      {/* MODAL PELÍCULAS 2027: BUSCADOR PREVIO + CANDIDATOS CON PÓSTER + CONFIRMACIÓN */}
       {cycle2027ModalOpen && (
         <div
           onClick={() => setCycle2027ModalOpen(false)}
@@ -1801,7 +1886,7 @@ function TechnicalTelemetryComponent({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[82vh] rounded-2xl bg-[#0b0a0e] border border-[#D4AF37]/35 shadow-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-3xl max-h-[85vh] rounded-2xl bg-[#0b0a0e] border border-[#D4AF37]/35 shadow-2xl flex flex-col overflow-hidden"
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#D4AF37]/20 bg-[#121015]">
               <div>
@@ -1831,59 +1916,164 @@ function TechnicalTelemetryComponent({
               </button>
             </div>
 
-            <form
-              onSubmit={handleCreate2027Entry}
-              className="p-5 border-b border-white/10 grid grid-cols-1 sm:grid-cols-12 gap-2.5"
-            >
-              <input
-                type="text"
-                required
-                value={movieTitle2027}
-                onChange={(e) => setMovieTitle2027(e.target.value)}
-                placeholder="Título de la película (2027)..."
-                className="sm:col-span-5 rounded-lg bg-black/60 border border-white/10 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#D4AF37]/60"
-              />
-              <input
-                type="number"
-                min="1"
-                max="999"
-                value={movieRuntime2027}
-                onChange={(e) => setMovieRuntime2027(e.target.value)}
-                placeholder="Min (auto)"
-                className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2.5 py-2 text-xs font-mono text-white placeholder:text-zinc-500 tabular-nums focus:outline-none focus:border-[#D4AF37]/60"
-              />
-              <input
-                type="number"
-                step="0.1"
-                min="0"
-                max="10"
-                required
-                value={movieRating2027}
-                onChange={(e) => setMovieRating2027(e.target.value)}
-                placeholder="Nota 0-10"
-                className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2 py-2 text-xs font-mono text-white tabular-nums focus:outline-none focus:border-[#D4AF37]/60"
-              />
-              <select
-                value={movieFormat2027}
-                onChange={(e) =>
-                  setMovieFormat2027(e.target.value as WatchFormat)
-                }
-                className="sm:col-span-1.5 rounded-lg bg-black/60 border border-white/10 px-1.5 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-[#D4AF37]/60"
-              >
-                <option value="Cine">Cine</option>
-                <option value="Smart TV">TV</option>
-                <option value="PC">PC</option>
-                <option value="Móvil">Móvil</option>
-              </select>
-              <button
-                type="submit"
-                disabled={isSaving2027}
-                className="sm:col-span-1.5 rounded-lg bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 disabled:opacity-50 border border-[#D4AF37]/45 px-2.5 py-2 font-mono text-xs font-bold text-[#F2CE6B] transition cursor-pointer"
-              >
-                {isSaving2027 ? '...' : '+'}
-              </button>
-            </form>
+            {/* PASO 1: BUSCAR CANDIDATOS (NO AÑADE AL DAR ENTER) */}
+            <div className="p-5 border-b border-white/10 space-y-4">
+              <div className="flex items-center gap-2.5">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery2027}
+                    onChange={(e) => setSearchQuery2027(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSearch2027();
+                      }
+                    }}
+                    placeholder="Buscar película (ej. Ciudad de Dios)..."
+                    className="w-full rounded-lg bg-black/60 border border-white/12 pl-9 pr-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#D4AF37]/65"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSearch2027}
+                  disabled={isSearching2027}
+                  className="rounded-lg bg-[#D4AF37]/18 hover:bg-[#D4AF37]/28 disabled:opacity-50 border border-[#D4AF37]/45 px-4 py-2 font-mono text-xs font-bold text-[#F2CE6B] transition cursor-pointer shrink-0"
+                >
+                  {isSearching2027 ? 'BUSCANDO...' : 'BUSCAR'}
+                </button>
+              </div>
 
+              {/* RESULTADOS DE BÚSQUEDA PARA ELEGIR */}
+              {candidates2027.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-52 overflow-y-auto pr-1">
+                  {candidates2027.map((cand) => {
+                    const isSelected =
+                      selectedCandidate2027?.tmdbId === cand.tmdbId &&
+                      selectedCandidate2027?.title === cand.title;
+                    return (
+                      <button
+                        key={`${cand.tmdbId}-${cand.title}-${cand.releaseYear}`}
+                        type="button"
+                        onClick={() => handleSelectCandidate2027(cand)}
+                        className={`flex items-center gap-3 rounded-xl p-2 text-left border transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#D4AF37]/15 border-[#F2CE6B]/70'
+                            : 'bg-white/[0.025] border-white/10 hover:border-white/25'
+                        }`}
+                      >
+                        {cand.posterUrl ? (
+                          <img
+                            src={cand.posterUrl}
+                            alt={cand.title}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-10 h-14 rounded object-cover border border-white/15 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-14 rounded bg-zinc-900 border border-white/10 flex items-center justify-center font-mono text-[9px] text-zinc-500 shrink-0">
+                            SIN IMG
+                          </div>
+                        )}
+
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-white truncate">
+                            {cand.title}
+                          </p>
+                          <p className="font-mono text-[10px] text-zinc-400 mt-0.5 tabular-nums">
+                            {cand.releaseYear ?? 'S/F'}
+                            {cand.runtime ? ` · ${cand.runtime} min` : ''}
+                          </p>
+                        </div>
+
+                        {isSelected && (
+                          <Check className="w-4 h-4 text-[#F2CE6B] shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {hasSearched2027 &&
+                !isSearching2027 &&
+                candidates2027.length === 0 && (
+                  <p className="font-mono text-[11px] text-zinc-400">
+                    No se encontraron resultados externos; puedes escribir el título y confirmar manualmente abajo.
+                  </p>
+                )}
+
+              {/* PASO 2: CONFIRMAR DATOS Y AÑADIR AL CICLO 2027 */}
+              <form
+                onSubmit={handleConfirm2027Entry}
+                className="pt-2 border-t border-white/8 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center"
+              >
+                <div className="sm:col-span-5 flex items-center gap-2.5 min-w-0 rounded-lg bg-black/50 border border-white/10 px-2.5 py-1.5">
+                  {selectedCandidate2027?.posterUrl ? (
+                    <img
+                      src={selectedCandidate2027.posterUrl}
+                      alt={selectedCandidate2027.title}
+                      className="w-7 h-10 rounded-xs object-cover border border-white/15 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-7 h-10 rounded-xs bg-zinc-900 border border-white/10 flex items-center justify-center font-mono text-[8px] text-zinc-500 shrink-0">
+                      IMG
+                    </div>
+                  )}
+                  <span className="text-xs font-semibold text-white truncate">
+                    {selectedCandidate2027?.title ||
+                      searchQuery2027 ||
+                      'Selecciona una película arriba'}
+                  </span>
+                </div>
+
+                <input
+                  type="number"
+                  min="1"
+                  max="999"
+                  value={movieRuntime2027}
+                  onChange={(e) => setMovieRuntime2027(e.target.value)}
+                  placeholder="Min (120)"
+                  className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2.5 py-2 text-xs font-mono text-white placeholder:text-zinc-500 tabular-nums focus:outline-none focus:border-[#D4AF37]/60"
+                />
+
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0"
+                  max="10"
+                  required
+                  value={movieRating2027}
+                  onChange={(e) => setMovieRating2027(e.target.value)}
+                  placeholder="Nota 0-10"
+                  className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2 py-2 text-xs font-mono text-white tabular-nums focus:outline-none focus:border-[#D4AF37]/60"
+                />
+
+                <select
+                  value={movieFormat2027}
+                  onChange={(e) =>
+                    setMovieFormat2027(e.target.value as WatchFormat)
+                  }
+                  className="sm:col-span-1.5 rounded-lg bg-black/60 border border-white/10 px-1.5 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-[#D4AF37]/60"
+                >
+                  <option value="Cine">Cine</option>
+                  <option value="Smart TV">TV</option>
+                  <option value="PC">PC</option>
+                  <option value="Móvil">Móvil</option>
+                </select>
+
+                <button
+                  type="submit"
+                  disabled={isSaving2027}
+                  className="sm:col-span-1.5 rounded-lg bg-[#D4AF37]/20 hover:bg-[#D4AF37]/30 disabled:opacity-50 border border-[#D4AF37]/50 px-2.5 py-2 font-mono text-xs font-bold text-[#F2CE6B] transition cursor-pointer"
+                >
+                  {isSaving2027 ? '...' : '+ Add'}
+                </button>
+              </form>
+            </div>
+
+            {/* LISTA DE PELÍCULAS 2027 */}
             <div className="p-5 overflow-y-auto space-y-2.5">
               {cycle2027Stats.items.length === 0 ? (
                 <p className="font-mono text-xs text-zinc-500 text-center py-6">
