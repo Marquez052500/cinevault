@@ -88,7 +88,7 @@ interface PointerState {
   pulseY: number;
 }
 
-type CardTheme = 'gold-prism' | 'amber-magenta' | 'cyan-emerald';
+type CardTheme = 'silver-frost' | 'platinum-mist' | 'ice-quartz';
 
 interface WebGLCardCanvasProps {
   theme: CardTheme;
@@ -177,7 +177,7 @@ const FRAGMENT_SHADER_SOURCE = `
     );
   }
 
-  // Turbulencia FBM de 3 octavas para humo/nebulosa de proyector
+  // Facetas de cristal / nebulosa plateada suave
   float fbm(vec2 p) {
     float v = 0.0;
     float a = 0.5;
@@ -190,17 +190,17 @@ const FRAGMENT_SHADER_SOURCE = `
     return v;
   }
 
-  // Motas de polvo flotando en el haz del proyector
+  // Micro-partículas cristalinas flotando en el haz
   float dustLayer(vec2 uv, float t, float scale) {
-    vec2 grid = uv * scale + vec2(t * 0.14, -t * 0.22);
+    vec2 grid = uv * scale + vec2(t * 0.12, -t * 0.18);
     vec2 id = floor(grid);
     vec2 f = fract(grid) - 0.5;
     float h = hash(id + u_seed);
-    if (h < 0.78) return 0.0;
-    vec2 jitter = vec2(sin(t * 1.4 + h * 18.0), cos(t * 1.1 + h * 12.0)) * 0.28;
+    if (h < 0.8) return 0.0;
+    vec2 jitter = vec2(sin(t * 1.2 + h * 18.0), cos(t * 1.0 + h * 12.0)) * 0.25;
     float d = length(f - jitter);
-    float twinkle = 0.5 + 0.5 * sin(t * 3.5 + h * 40.0);
-    return smoothstep(0.14, 0.0, d) * twinkle * 0.85;
+    float twinkle = 0.5 + 0.5 * sin(t * 3.0 + h * 36.0);
+    return smoothstep(0.13, 0.0, d) * twinkle * 0.65;
   }
 
   void main() {
@@ -209,62 +209,61 @@ const FRAGMENT_SHADER_SOURCE = `
     vec2 p = vec2((uv.x - 0.5) * aspect + 0.5, uv.y);
     float t = u_time;
 
-    // Nebulosa fluida con domain warping
     vec2 q = vec2(
-      fbm(p * 2.2 + vec2(t * 0.18, -t * 0.12) + u_seed),
-      fbm(p * 2.2 + vec2(-t * 0.15, t * 0.21) + u_seed * 1.4)
+      fbm(p * 2.1 + vec2(t * 0.15, -t * 0.1) + u_seed),
+      fbm(p * 2.1 + vec2(-t * 0.12, t * 0.18) + u_seed * 1.4)
     );
-    float nebula = fbm(p * 2.6 + q * 1.85 - vec2(0.0, t * 0.16));
+    float nebula = fbm(p * 2.4 + q * 1.65 - vec2(0.0, t * 0.14));
 
-    // Haz volumétrico diagonal estilo proyector de sala
-    float beamAngle = (p.x - 0.15) * 0.72 - (1.0 - p.y) * 0.68 + sin(t * 0.55 + u_seed) * 0.08;
-    float projectorBeam = exp(-pow(beamAngle * 3.4, 2.0)) * (0.45 + 0.55 * nebula);
+    // Haz plateado diagonal sutil
+    float beamAngle = (p.x - 0.18) * 0.72 - (1.0 - p.y) * 0.68 + sin(t * 0.5 + u_seed) * 0.07;
+    float projectorBeam = exp(-pow(beamAngle * 3.6, 2.0)) * (0.4 + 0.6 * nebula);
 
-    // Puntero interactivo con aberración cromática (R, G, B desplazados por velocidad)
+    // Refracción sutil con leve desplazamiento cromático plateado
     vec2 ptr = vec2((u_pointer.x - 0.5) * aspect + 0.5, 1.0 - u_pointer.y);
-    vec2 velShift = u_velocity * 0.035;
+    vec2 velShift = u_velocity * 0.018;
 
     float dR = length(p - (ptr + velShift));
     float dG = length(p - ptr);
     float dB = length(p - (ptr - velShift));
 
-    float haloR = exp(-pow(dR * 2.7, 2.0));
-    float haloG = exp(-pow(dG * 2.8, 2.0));
-    float haloB = exp(-pow(dB * 2.7, 2.0));
+    float haloR = exp(-pow(dR * 3.1, 2.0));
+    float haloG = exp(-pow(dG * 3.2, 2.0));
+    float haloB = exp(-pow(dB * 3.1, 2.0));
 
-    // Destello anamórfico horizontal centrado en el puntero
+    // Reflejo cristalino horizontal suave
     float anamorphicStreak =
-      exp(-abs(p.y - ptr.y) * 28.0) *
-      exp(-abs(p.x - ptr.x) * 2.4) *
-      (0.35 + 0.85 * u_pointerActive);
+      exp(-abs(p.y - ptr.y) * 32.0) *
+      exp(-abs(p.x - ptr.x) * 2.6) *
+      (0.22 + 0.55 * u_pointerActive);
 
-    // Onda de choque (ripple) al hacer clic
+    // Onda cristalina al hacer clic
     vec2 pulseOrigin = vec2((u_pulsePos.x - 0.5) * aspect + 0.5, 1.0 - u_pulsePos.y);
     float pulseDist = length(p - pulseOrigin);
-    float rippleRadius = u_pulse * 1.35;
+    float rippleRadius = u_pulse * 1.3;
     float rippleRing =
-      exp(-pow((pulseDist - rippleRadius) * 16.0, 2.0)) *
+      exp(-pow((pulseDist - rippleRadius) * 18.0, 2.0)) *
       (1.0 - u_pulse) *
       step(0.001, u_pulse);
 
-    // Polvo cinematográfico en suspensión
-    float dust = dustLayer(p, t, 9.0) + dustLayer(p + 0.37, t * 0.7, 15.0) * 0.6;
+    float dust = dustLayer(p, t, 10.0) + dustLayer(p + 0.37, t * 0.7, 16.0) * 0.5;
 
+    vec3 silverBase = vec3(0.82, 0.85, 0.90);
     vec3 color = vec3(0.0);
-    color += u_c1 * (projectorBeam * 0.85 + nebula * 0.55 + haloR * 0.65);
-    color += u_c2 * (nebula * 0.48 + haloG * 0.72 + anamorphicStreak * 0.55);
-    color += u_c3 * (haloB * 0.78 + anamorphicStreak * 0.85 + rippleRing * 1.5);
-    color += vec3(1.0, 0.95, 0.85) * (dust * (0.45 + projectorBeam * 0.9) + rippleRing * 0.9);
+    color += mix(silverBase, u_c1, 0.34) * (projectorBeam * 0.65 + nebula * 0.42);
+    color += mix(silverBase, u_c2, 0.28) * (haloR * 0.45 + haloG * 0.55 + anamorphicStreak * 0.45);
+    color += mix(silverBase, u_c3, 0.32) * (haloB * 0.55 + rippleRing * 1.15);
+    color += vec3(0.94, 0.96, 1.0) * (dust * (0.35 + projectorBeam * 0.65) + rippleRing * 0.75);
 
     float alpha = clamp(
-      projectorBeam * 0.34 +
-      nebula * 0.24 +
-      (haloR + haloG + haloB) * 0.16 * (0.45 + 0.55 * u_pointerActive) +
-      anamorphicStreak * 0.38 +
-      rippleRing * 0.65 +
-      dust * 0.42,
+      projectorBeam * 0.22 +
+      nebula * 0.16 +
+      (haloR + haloG + haloB) * 0.09 * (0.4 + 0.5 * u_pointerActive) +
+      anamorphicStreak * 0.22 +
+      rippleRing * 0.45 +
+      dust * 0.28,
       0.0,
-      0.88
+      0.62
     );
 
     gl_FragColor = vec4(color * alpha, alpha);
@@ -344,6 +343,7 @@ function WebGLCardCanvas({
     const uC2 = gl.getUniformLocation(program, 'u_c2');
     const uC3 = gl.getUniformLocation(program, 'u_c3');
 
+    // Paletas cristalizadas plateadas con tintes suaves (poco saturados)
     const palettes: Record<
       CardTheme,
       [
@@ -352,20 +352,20 @@ function WebGLCardCanvas({
         [number, number, number]
       ]
     > = {
-      'gold-prism': [
-        [1.0, 0.8, 0.24],
-        [0.98, 0.3, 0.7],
-        [0.1, 0.9, 1.0],
+      'silver-frost': [
+        [0.92, 0.87, 0.74], // Champán plata suave
+        [0.82, 0.86, 0.92], // Cromo claro
+        [0.72, 0.88, 0.94], // Hielo / cian muy suave
       ],
-      'amber-magenta': [
-        [1.0, 0.56, 0.12],
-        [0.98, 0.26, 0.64],
-        [0.58, 0.36, 1.0],
+      'platinum-mist': [
+        [0.90, 0.82, 0.75], // Platino cálido suave
+        [0.88, 0.78, 0.86], // Cuarzo rosa pálido
+        [0.78, 0.83, 0.92], // Plata azulada
       ],
-      'cyan-emerald': [
-        [0.06, 0.9, 1.0],
-        [0.14, 0.96, 0.64],
-        [1.0, 0.78, 0.24],
+      'ice-quartz': [
+        [0.74, 0.89, 0.93], // Cristal hielo suave
+        [0.76, 0.91, 0.85], // Menta glaciar tenue
+        [0.86, 0.88, 0.93], // Plata neutra
       ],
     };
 
@@ -498,32 +498,30 @@ function Card3DWrapper({
 
   const [hovered, setHovered] = useState(false);
 
-  // MotionValues continuos de 60/120fps sin re-renderizar React al mover el mouse
   const mouseX = useMotionValue(0.5);
   const mouseY = useMotionValue(0.5);
 
   const smoothX = useSpring(mouseX, { stiffness: 280, damping: 22, mass: 0.55 });
   const smoothY = useSpring(mouseY, { stiffness: 280, damping: 22, mass: 0.55 });
 
-  const rotateX = useTransform(smoothY, [0, 1], [16, -16]);
-  const rotateY = useTransform(smoothX, [0, 1], [-18, 18]);
+  const rotateX = useTransform(smoothY, [0, 1], [15, -15]);
+  const rotateY = useTransform(smoothX, [0, 1], [-17, 17]);
 
   const spotX = useTransform(smoothX, (v) => `${(v * 100).toFixed(1)}%`);
   const spotY = useTransform(smoothY, (v) => `${(v * 100).toFixed(1)}%`);
 
-  // Reflejo especular de lente (glare) que cruza en sentido opuesto al ángulo
   const glareX = useTransform(smoothX, (v) => `${((1 - v) * 100).toFixed(1)}%`);
   const glareY = useTransform(smoothY, (v) => `${((1 - v) * 100).toFixed(1)}%`);
 
   const spotlightColor =
-    theme === 'cyan-emerald'
-      ? 'rgba(34, 211, 238, 0.32)'
-      : theme === 'amber-magenta'
-      ? 'rgba(244, 114, 182, 0.32)'
-      : 'rgba(242, 206, 107, 0.34)';
+    theme === 'ice-quartz'
+      ? 'rgba(186, 230, 253, 0.16)'
+      : theme === 'platinum-mist'
+      ? 'rgba(244, 214, 230, 0.15)'
+      : 'rgba(226, 232, 240, 0.17)';
 
   const spotlightBg = useMotionTemplate`radial-gradient(240px circle at ${spotX} ${spotY}, ${spotlightColor}, transparent 72%)`;
-  const glassGlareBg = useMotionTemplate`radial-gradient(190px circle at ${glareX} ${glareY}, rgba(255,255,255,0.16), transparent 68%)`;
+  const glassGlareBg = useMotionTemplate`radial-gradient(200px circle at ${glareX} ${glareY}, rgba(255,255,255,0.14), transparent 70%)`;
 
   const updatePointer = (clientX: number, clientY: number) => {
     const el = cardRef.current;
@@ -572,25 +570,25 @@ function Card3DWrapper({
   };
 
   const conicStops =
-    theme === 'cyan-emerald'
-      ? 'from-cyan-400 via-emerald-400 via-amber-300 via-pink-500 to-cyan-400'
-      : theme === 'amber-magenta'
-      ? 'from-amber-400 via-pink-500 via-violet-500 via-cyan-400 to-amber-400'
-      : 'from-[#F2CE6B] via-pink-500 via-cyan-400 via-emerald-400 to-[#F2CE6B]';
+    theme === 'ice-quartz'
+      ? 'from-slate-300/75 via-cyan-200/55 via-zinc-200/75 via-emerald-200/45 to-slate-300/75'
+      : theme === 'platinum-mist'
+      ? 'from-zinc-300/75 via-rose-200/55 via-slate-200/75 via-amber-100/55 to-zinc-300/75'
+      : 'from-slate-200/80 via-amber-100/60 via-zinc-300/75 via-sky-200/50 to-slate-200/80';
 
   return (
     <div style={{ perspective: '1200px' }} className="h-full">
       <motion.div
         ref={cardRef}
-        initial={{ opacity: 0, y: 28, rotateX: 12, scale: 0.94 }}
+        initial={{ opacity: 0, y: 26, rotateX: 10, scale: 0.95 }}
         animate={{ opacity: 1, y: 0, rotateX: 0, scale: 1 }}
         transition={{
           duration: 0.55,
           delay,
           ease: [0.16, 1, 0.3, 1],
         }}
-        whileHover={{ y: -8, scale: 1.02 }}
-        whileTap={{ scale: 0.975 }}
+        whileHover={{ y: -7, scale: 1.015 }}
+        whileTap={{ scale: 0.98 }}
         onMouseEnter={handleEnter}
         onMouseMove={handleMove}
         onMouseLeave={handleLeave}
@@ -604,56 +602,52 @@ function Card3DWrapper({
           onClick ? 'cursor-pointer' : ''
         }`}
       >
-        {/* Borde orbital cromático giratorio */}
-        <div className="pointer-events-none absolute -inset-[1.5px] rounded-2xl overflow-hidden opacity-80 group-hover:opacity-100 transition-opacity duration-300">
+        {/* Borde cristalizado plateado con leve tinte */}
+        <div className="pointer-events-none absolute -inset-[1px] rounded-2xl overflow-hidden opacity-70 group-hover:opacity-100 transition-opacity duration-300">
           <motion.div
             animate={{ rotate: 360 }}
             transition={{
-              duration: hovered ? 4.5 : 8.5 + seed,
+              duration: hovered ? 6 : 11 + seed,
               repeat: Infinity,
               ease: 'linear',
             }}
-            className={`w-[230%] h-[230%] -left-[65%] -top-[65%] relative bg-conic ${conicStops} blur-[2px]`}
+            className={`w-[230%] h-[230%] -left-[65%] -top-[65%] relative bg-conic ${conicStops} blur-[1px]`}
           />
         </div>
 
-        {/* Aura exterior volumétrica */}
+        {/* Aura plateada suave */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute -inset-[4px] rounded-2xl bg-gradient-to-br ${
-            theme === 'cyan-emerald'
-              ? 'from-cyan-400/35 via-emerald-400/20 to-amber-300/25'
-              : theme === 'amber-magenta'
-              ? 'from-amber-400/35 via-pink-500/25 to-violet-500/30'
-              : 'from-[#F2CE6B]/40 via-pink-500/25 to-cyan-400/30'
-          } opacity-50 group-hover:opacity-100 blur-lg transition-opacity duration-300`}
+          className={`pointer-events-none absolute -inset-[3px] rounded-2xl bg-gradient-to-br ${
+            theme === 'ice-quartz'
+              ? 'from-slate-200/15 via-cyan-200/10 to-zinc-300/15'
+              : theme === 'platinum-mist'
+              ? 'from-zinc-200/15 via-rose-200/10 to-slate-300/15'
+              : 'from-slate-200/18 via-amber-100/10 to-zinc-300/15'
+          } opacity-45 group-hover:opacity-85 blur-md transition-opacity duration-300`}
         />
 
-        {/* Contenedor interior con planos 3D reales */}
         <div
           style={{ transformStyle: 'preserve-3d' }}
           className="relative h-full overflow-hidden rounded-2xl"
         >
           <WebGLCardCanvas theme={theme} pointerRef={pointerRef} seed={seed} />
 
-          {/* Foco de color reactivo */}
           <motion.div
             aria-hidden="true"
             style={{ background: spotlightBg }}
-            className="pointer-events-none absolute inset-0 z-[4] opacity-80 group-hover:opacity-100 transition-opacity duration-300"
+            className="pointer-events-none absolute inset-0 z-[4] opacity-75 group-hover:opacity-100 transition-opacity duration-300"
           />
 
-          {/* Reflejo cristalino anamórfico */}
           <motion.div
             aria-hidden="true"
             style={{ background: glassGlareBg }}
             className="pointer-events-none absolute inset-0 z-[5] opacity-0 group-hover:opacity-100 transition-opacity duration-300 mix-blend-screen"
           />
 
-          {/* Contenido elevado en profundidad Z */}
           <div
             style={{
-              transform: hovered ? 'translateZ(24px)' : 'translateZ(0px)',
+              transform: hovered ? 'translateZ(22px)' : 'translateZ(0px)',
               transformStyle: 'preserve-3d',
             }}
             className="relative z-10 h-full transition-transform duration-300 ease-out"
@@ -989,46 +983,47 @@ const AXIS_CONFIG = [
   {
     key: 'cinematography' as const,
     label: 'Fotografía',
-    barClass: 'bg-cyan-400/85',
-    textClass: 'text-cyan-300',
+    barClass: 'bg-sky-300/75',
+    textClass: 'text-sky-200',
   },
   {
     key: 'screenplay' as const,
     label: 'Guion',
-    barClass: 'bg-amber-400/85',
-    textClass: 'text-amber-300',
+    barClass: 'bg-amber-200/75',
+    textClass: 'text-amber-200',
   },
   {
     key: 'sound' as const,
     label: 'Sonido',
-    barClass: 'bg-pink-400/85',
-    textClass: 'text-pink-300',
+    barClass: 'bg-rose-200/75',
+    textClass: 'text-rose-200',
   },
   {
     key: 'direction' as const,
     label: 'Dirección',
-    barClass: 'bg-violet-400/85',
-    textClass: 'text-violet-300',
+    barClass: 'bg-slate-200/75',
+    textClass: 'text-slate-200',
   },
   {
     key: 'pacing' as const,
     label: 'Ritmo',
-    barClass: 'bg-emerald-400/85',
-    textClass: 'text-emerald-300',
+    barClass: 'bg-teal-200/75',
+    textClass: 'text-teal-200',
   },
 ];
 
 const PANEL_SURFACE =
-  'rounded-xl bg-[#090a0f] border border-white/10 border-t-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_12px_32px_rgba(0,0,0,0.55)]';
+  'rounded-xl bg-[#090a0e] border border-white/10 border-t-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.04),0_12px_32px_rgba(0,0,0,0.55)]';
 
+// Superficies cristalizadas plateadas con leve opacidad para dejar ver el shader
 const TOP_CARD_SURFACE =
-  'relative h-full overflow-hidden rounded-2xl bg-[#090a0f]/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_14px_30px_rgba(0,0,0,0.65)] transition-colors flex flex-col justify-between';
+  'relative h-full overflow-hidden rounded-2xl bg-gradient-to-b from-slate-200/[0.07] via-[#0c0e14]/78 to-[#07080b]/88 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_14px_30px_rgba(0,0,0,0.65)] transition-colors flex flex-col justify-between';
 
 const CINEMA_VAULT_SURFACE =
-  'relative h-full overflow-hidden rounded-2xl bg-gradient-to-b from-[#16131c]/80 via-[#0d0b12]/75 to-[#08080c]/88 shadow-[inset_0_1px_0_rgba(212,175,55,0.22),0_18px_42px_rgba(0,0,0,0.75)] transition-all flex flex-col justify-between';
+  'relative h-full overflow-hidden rounded-2xl bg-gradient-to-b from-slate-100/[0.09] via-[#0d0f16]/76 to-[#07080c]/88 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_18px_42px_rgba(0,0,0,0.75)] transition-all flex flex-col justify-between';
 
 const CINEMA_2027_SURFACE =
-  'relative h-full overflow-hidden rounded-2xl bg-gradient-to-br from-[#18121b]/80 via-[#0e0b13]/75 to-[#08080c]/88 shadow-[inset_0_1px_0_rgba(242,206,107,0.25),0_18px_45px_rgba(0,0,0,0.8)] transition-all flex flex-col justify-between';
+  'relative h-full overflow-hidden rounded-2xl bg-gradient-to-br from-slate-100/[0.08] via-[#0d0e14]/76 to-[#07080b]/88 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.2),0_18px_45px_rgba(0,0,0,0.8)] transition-all flex flex-col justify-between';
 
 function TechnicalTelemetryComponent({
   logs,
@@ -1647,7 +1642,7 @@ function TechnicalTelemetryComponent({
   if (!stats) {
     return (
       <div className={`${PANEL_SURFACE} p-10 text-center`}>
-        <Activity className="w-7 h-7 text-amber-400 mx-auto mb-3" />
+        <Activity className="w-7 h-7 text-slate-300 mx-auto mb-3" />
         <p className="font-mono text-xs uppercase tracking-widest text-zinc-400">
           Sin rollos cargados · Registra tu primera película para encender la cabina de telemetría
         </p>
@@ -1673,11 +1668,11 @@ function TechnicalTelemetryComponent({
 
   return (
     <section className="space-y-6">
-      {/* FILA 1: PROYECTOR VOLUMÉTRICO + ABANICO 3D + ODÓMETRO SPRING + LAYOUT PILLS */}
+      {/* FILA 1: CRISTAL PLATEADO CON TINTES SUAVES */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
         {/* 1. BÓVEDA ACTIVA */}
         <Card3DWrapper
-          theme="gold-prism"
+          theme="silver-frost"
           seed={1.4}
           delay={0}
           onClick={onOpenVault}
@@ -1689,22 +1684,22 @@ function TechnicalTelemetryComponent({
               <div className="relative flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-[#F2CE6B] font-bold">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-slate-200 font-bold">
                       <motion.span
                         animate={{
-                          scale: [1, 1.45, 1],
-                          opacity: [0.7, 1, 0.7],
+                          scale: [1, 1.35, 1],
+                          opacity: [0.65, 1, 0.65],
                         }}
                         transition={{
-                          duration: 2,
+                          duration: 2.2,
                           repeat: Infinity,
                           ease: 'easeInOut',
                         }}
-                        className="w-1.5 h-1.5 rounded-full bg-pink-400 shadow-[0_0_10px_rgba(244,114,182,1)]"
+                        className="w-1.5 h-1.5 rounded-full bg-amber-200 shadow-[0_0_8px_rgba(253,230,138,0.85)]"
                       />
                       Bóveda Activa
                     </span>
-                    <span className="font-mono text-[10px] font-semibold text-[#F2CE6B] bg-[#D4AF37]/15 border border-[#D4AF37]/35 px-2 py-0.5 rounded-md group-hover:bg-[#D4AF37]/25 transition-colors shrink-0">
+                    <span className="font-mono text-[10px] font-semibold text-slate-200 bg-white/[0.08] border border-white/20 px-2 py-0.5 rounded-md group-hover:bg-white/[0.14] transition-colors shrink-0">
                       VER TODAS
                     </span>
                   </div>
@@ -1714,11 +1709,11 @@ function TechnicalTelemetryComponent({
                   </p>
 
                   <p className="font-mono text-xs sm:text-[13px] text-zinc-200 mt-3 tabular-nums">
-                    <span className="text-[#F2CE6B] font-semibold">
+                    <span className="text-amber-200 font-semibold">
                       {stats.totalHours}h
                     </span>{' '}
                     totales · Prom.{' '}
-                    <span className="text-cyan-300 font-semibold">
+                    <span className="text-sky-200 font-semibold">
                       {stats.globalAvg}/10
                     </span>
                   </p>
@@ -1727,11 +1722,11 @@ function TechnicalTelemetryComponent({
                 <motion.div
                   animate={
                     hovered
-                      ? { rotate: [0, -12, 12, 0], scale: 1.08 }
+                      ? { rotate: [0, -10, 10, 0], scale: 1.06 }
                       : { rotate: 0, scale: 1 }
                   }
                   transition={{ duration: 0.55, ease: 'easeOut' }}
-                  className="p-3 rounded-xl bg-gradient-to-br from-[#D4AF37]/25 via-pink-500/20 to-cyan-400/25 border border-white/20 text-[#F2CE6B] shrink-0"
+                  className="p-3 rounded-xl bg-white/[0.08] border border-white/20 text-slate-100 shrink-0"
                 >
                   <Film className="w-5 h-5" />
                 </motion.div>
@@ -1772,7 +1767,7 @@ function TechnicalTelemetryComponent({
                       );
                     })}
                   </div>
-                  <span className="font-mono text-[8px] uppercase tracking-[0.14em] text-cyan-300 font-semibold shrink-0">
+                  <span className="font-mono text-[8px] uppercase tracking-[0.14em] text-slate-300 font-semibold shrink-0">
                     MASTER VAULT
                   </span>
                 </div>
@@ -1783,7 +1778,7 @@ function TechnicalTelemetryComponent({
 
         {/* 2. DIRECTOR MÁS VISTO */}
         <Card3DWrapper
-          theme="amber-magenta"
+          theme="platinum-mist"
           seed={2.7}
           delay={0.06}
           onClick={() => {
@@ -1818,26 +1813,26 @@ function TechnicalTelemetryComponent({
                       className="w-17 h-25 sm:w-16 sm:h-24 rounded-lg object-cover border border-white/25 shadow-lg"
                     />
                     <motion.span
-                      animate={hovered ? { scale: [1, 1.18, 1] } : { scale: 1 }}
+                      animate={hovered ? { scale: [1, 1.15, 1] } : { scale: 1 }}
                       transition={{ duration: 0.4 }}
-                      className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded bg-zinc-900 border border-pink-400/70 text-amber-300 font-mono text-[10px] font-bold tabular-nums shadow"
+                      className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded bg-zinc-900/95 border border-rose-200/50 text-amber-200 font-mono text-[10px] font-bold tabular-nums shadow"
                     >
                       {stats.mostWatchedDirector.count}x
                     </motion.span>
                   </motion.div>
                 ) : (
-                  <div className="p-3 rounded-lg bg-white/[0.05] border border-white/15 text-amber-300 shrink-0">
+                  <div className="p-3 rounded-lg bg-white/[0.06] border border-white/15 text-slate-200 shrink-0">
                     <Clapperboard className="w-5 h-5" />
                   </div>
                 )}
 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-1.5">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-amber-300 font-bold truncate">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-amber-200/90 font-bold truncate">
                       Director Top
                     </span>
                     {stats.mostWatchedDirector && (
-                      <span className="font-mono text-[10px] font-semibold text-pink-200 bg-pink-500/15 border border-pink-400/30 px-2 py-0.5 rounded-md shrink-0 tabular-nums">
+                      <span className="font-mono text-[10px] font-semibold text-rose-100/90 bg-white/[0.07] border border-white/15 px-2 py-0.5 rounded-md shrink-0 tabular-nums">
                         ({stats.mostWatchedDirector.count})
                       </span>
                     )}
@@ -1850,7 +1845,7 @@ function TechnicalTelemetryComponent({
                     {stats.mostWatchedDirector?.name || 'Pendiente'}
                   </p>
 
-                  <p className="font-mono text-xs sm:text-[13px] text-amber-300 font-semibold mt-1.5 tabular-nums">
+                  <p className="font-mono text-xs sm:text-[13px] text-amber-200/95 font-semibold mt-1.5 tabular-nums">
                     {stats.mostWatchedDirector
                       ? `${stats.mostWatchedDirector.count} obras · ★ ${stats.mostWatchedDirector.avg}`
                       : 'Registra más obras'}
@@ -1867,7 +1862,7 @@ function TechnicalTelemetryComponent({
 
         {/* 3. INTÉRPRETE / ACTRIZ / ACTOR */}
         <Card3DWrapper
-          theme="cyan-emerald"
+          theme="ice-quartz"
           seed={4.1}
           delay={0.12}
           onClick={() => {
@@ -1908,13 +1903,13 @@ function TechnicalTelemetryComponent({
                           className="w-17 h-25 sm:w-16 sm:h-24 rounded-lg object-cover border border-white/25 shadow-lg"
                         />
                         {stats.featuredCastPerson && (
-                          <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded bg-zinc-900 border border-cyan-400/70 text-cyan-300 font-mono text-[10px] font-bold tabular-nums shadow">
+                          <span className="absolute -bottom-1.5 -right-1.5 px-1.5 py-0.5 rounded bg-zinc-900/95 border border-sky-200/50 text-sky-200 font-mono text-[10px] font-bold tabular-nums shadow">
                             {stats.featuredCastPerson.count}x
                           </span>
                         )}
                       </>
                     ) : (
-                      <div className="w-17 h-25 sm:w-16 sm:h-24 rounded-lg bg-white/[0.05] border border-white/15 text-cyan-200 flex items-center justify-center font-mono text-sm font-bold">
+                      <div className="w-17 h-25 sm:w-16 sm:h-24 rounded-lg bg-white/[0.06] border border-white/15 text-slate-200 flex items-center justify-center font-mono text-sm font-bold">
                         {stats.featuredCastPerson ? (
                           getInitials(stats.featuredCastPerson.name)
                         ) : (
@@ -1927,11 +1922,11 @@ function TechnicalTelemetryComponent({
 
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center justify-between gap-1">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-cyan-300 font-bold">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-sky-200/90 font-bold">
                       {castTitleLabel}
                     </span>
                     <div
-                      className="relative flex items-center gap-0.5 bg-black/65 p-0.5 rounded-md border border-white/15"
+                      className="relative flex items-center gap-0.5 bg-black/55 p-0.5 rounded-md border border-white/15"
                       onClick={(e) => e.stopPropagation()}
                     >
                       {[
@@ -1947,7 +1942,7 @@ function TechnicalTelemetryComponent({
                             onClick={() => setCastFilter(tab.id as CastFilter)}
                             className={`relative px-1.5 py-0.5 rounded font-mono text-[9px] font-semibold transition cursor-pointer ${
                               isActive
-                                ? 'text-cyan-100'
+                                ? 'text-white'
                                 : 'text-zinc-400 hover:text-zinc-200'
                             }`}
                           >
@@ -1959,7 +1954,7 @@ function TechnicalTelemetryComponent({
                                   stiffness: 420,
                                   damping: 28,
                                 }}
-                                className="absolute inset-0 rounded bg-cyan-500/30 border border-cyan-400/50 -z-10"
+                                className="absolute inset-0 rounded bg-white/20 border border-white/35 -z-10"
                               />
                             )}
                             {tab.label}
@@ -1984,7 +1979,7 @@ function TechnicalTelemetryComponent({
                         {stats.featuredCastPerson?.name || 'Sin coincidencias'}
                       </p>
 
-                      <p className="font-mono text-xs sm:text-[13px] text-emerald-300 font-semibold mt-1.5 tabular-nums">
+                      <p className="font-mono text-xs sm:text-[13px] text-teal-200/95 font-semibold mt-1.5 tabular-nums">
                         {stats.featuredCastPerson
                           ? `${stats.featuredCastPerson.count} películas · ★ ${stats.featuredCastPerson.avg}`
                           : 'Agrega más títulos'}
@@ -2004,25 +1999,25 @@ function TechnicalTelemetryComponent({
         </Card3DWrapper>
 
         {/* 4. GÉNERO DOMINANTE */}
-        <Card3DWrapper theme="amber-magenta" seed={5.5} delay={0.18}>
+        <Card3DWrapper theme="platinum-mist" seed={5.5} delay={0.18}>
           {({ hovered }) => (
             <div
               className={`${TOP_CARD_SURFACE} min-h-[232px] sm:min-h-[256px] p-6 xl:p-5`}
             >
               <div className="relative flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-pink-300 font-bold">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-rose-200/90 font-bold">
                     <motion.span
                       animate={{
-                        scale: [1, 1.45, 1],
-                        opacity: [0.7, 1, 0.7],
+                        scale: [1, 1.35, 1],
+                        opacity: [0.65, 1, 0.65],
                       }}
                       transition={{
-                        duration: 2,
+                        duration: 2.1,
                         repeat: Infinity,
                         ease: 'easeInOut',
                       }}
-                      className="w-1.5 h-1.5 rounded-full bg-amber-400"
+                      className="w-1.5 h-1.5 rounded-full bg-amber-200"
                     />
                     Género Dominante
                   </span>
@@ -2032,7 +2027,7 @@ function TechnicalTelemetryComponent({
                   </p>
 
                   <p className="font-mono text-xs sm:text-[13px] text-zinc-300 mt-2 tabular-nums">
-                    <span className="text-amber-300 font-semibold">
+                    <span className="text-amber-200 font-semibold">
                       <AnimatedMetricCounter
                         value={stats.favoriteGenre?.pct ?? 0}
                         suffix="%"
@@ -2050,36 +2045,35 @@ function TechnicalTelemetryComponent({
                 <motion.div
                   animate={
                     hovered
-                      ? { rotate: [0, 12, -12, 0], scale: 1.08 }
+                      ? { rotate: [0, 10, -10, 0], scale: 1.06 }
                       : { rotate: 0, scale: 1 }
                   }
                   transition={{ duration: 0.55 }}
-                  className="p-3 rounded-lg bg-white/[0.05] border border-white/15 text-amber-300 shrink-0"
+                  className="p-3 rounded-lg bg-white/[0.06] border border-white/15 text-slate-200 shrink-0"
                 >
                   <Tags className="w-5 h-5" />
                 </motion.div>
               </div>
 
               <div className="relative mt-5 pt-3.5 border-t border-white/12 space-y-2">
-                <div className="relative h-2 w-full rounded-full bg-zinc-900 overflow-hidden">
+                <div className="relative h-2 w-full rounded-full bg-white/[0.08] overflow-hidden">
                   <motion.div
                     initial={{ width: 0 }}
                     animate={{
                       width: `${Math.min(100, stats.favoriteGenre?.pct ?? 0)}%`,
                     }}
                     transition={{ duration: 1, ease: [0.16, 1, 0.3, 1] }}
-                    className="relative h-full rounded-full bg-gradient-to-r from-amber-400 via-pink-500 to-cyan-400 overflow-hidden"
+                    className="relative h-full rounded-full bg-gradient-to-r from-slate-200 via-amber-200/85 to-sky-200/80 overflow-hidden"
                   >
-                    {/* Destello continuo recorriendo la barra */}
                     <motion.span
                       animate={{ x: ['-100%', '220%'] }}
                       transition={{
-                        duration: 2.2,
+                        duration: 2.4,
                         repeat: Infinity,
                         ease: 'easeInOut',
-                        repeatDelay: 0.8,
+                        repeatDelay: 0.9,
                       }}
-                      className="absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/75 to-transparent"
+                      className="absolute inset-y-0 w-1/2 bg-gradient-to-r from-transparent via-white/70 to-transparent"
                     />
                   </motion.div>
                 </div>
@@ -2099,7 +2093,7 @@ function TechnicalTelemetryComponent({
 
         {/* 5. PELÍCULAS 2027 */}
         <Card3DWrapper
-          theme="gold-prism"
+          theme="silver-frost"
           seed={6.9}
           delay={0.24}
           onClick={() => setCycle2027ModalOpen(true)}
@@ -2111,18 +2105,18 @@ function TechnicalTelemetryComponent({
               <div className="relative flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-1.5">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#F2CE6B] font-bold truncate">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-slate-200 font-bold truncate">
                       <motion.span
                         animate={{
-                          scale: [1, 1.45, 1],
-                          opacity: [0.7, 1, 0.7],
+                          scale: [1, 1.35, 1],
+                          opacity: [0.65, 1, 0.65],
                         }}
                         transition={{
-                          duration: 1.9,
+                          duration: 2,
                           repeat: Infinity,
                           ease: 'easeInOut',
                         }}
-                        className="w-1.5 h-1.5 rounded-full bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,1)] shrink-0"
+                        className="w-1.5 h-1.5 rounded-full bg-sky-200 shadow-[0_0_8px_rgba(186,230,253,0.85)] shrink-0"
                       />
                       Películas 2027
                     </span>
@@ -2134,7 +2128,7 @@ function TechnicalTelemetryComponent({
                         e.stopPropagation();
                         setCycle2027ModalOpen(true);
                       }}
-                      className="inline-flex items-center gap-0.5 font-mono text-[10px] font-bold text-[#F2CE6B] bg-[#D4AF37]/15 border border-[#D4AF37]/40 px-2 py-0.5 rounded-md hover:bg-[#D4AF37]/25 transition-colors shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-0.5 font-mono text-[10px] font-bold text-slate-100 bg-white/[0.08] border border-white/20 px-2 py-0.5 rounded-md hover:bg-white/[0.14] transition-colors shrink-0 cursor-pointer"
                     >
                       <Plus className="w-3 h-3" /> Añadir
                     </motion.button>
@@ -2146,7 +2140,7 @@ function TechnicalTelemetryComponent({
 
                   <p className="font-mono text-xs sm:text-[13px] text-zinc-200 mt-3 tabular-nums">
                     Prom. dur.:{' '}
-                    <span className="text-[#F2CE6B] font-bold">
+                    <span className="text-amber-200 font-bold">
                       {cycle2027Stats.avgMinutes > 0
                         ? `${cycle2027Stats.avgMinutes} min`
                         : '—'}
@@ -2155,7 +2149,7 @@ function TechnicalTelemetryComponent({
 
                   <p className="font-mono text-xs text-zinc-300 mt-1 tabular-nums">
                     Total:{' '}
-                    <span className="text-cyan-300 font-semibold">
+                    <span className="text-sky-200 font-semibold">
                       {cycle2027Stats.totalHours}h
                     </span>{' '}
                     ({cycle2027Stats.totalMinutes} min)
@@ -2165,17 +2159,17 @@ function TechnicalTelemetryComponent({
                 <motion.div
                   animate={
                     hovered
-                      ? { rotate: [0, -14, 14, 0], scale: 1.08 }
+                      ? { rotate: [0, -12, 12, 0], scale: 1.06 }
                       : { rotate: 0, scale: 1 }
                   }
                   transition={{ duration: 0.55 }}
-                  className="p-3 rounded-xl bg-gradient-to-br from-[#D4AF37]/25 via-pink-500/20 to-cyan-400/25 border border-white/20 text-[#F2CE6B] shrink-0"
+                  className="p-3 rounded-xl bg-white/[0.08] border border-white/20 text-slate-100 shrink-0"
                 >
                   <ReelIcon className="w-5 h-5" />
                 </motion.div>
               </div>
 
-              <div className="relative mt-5 pt-3.5 border-t border-white/15 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.15em] text-[#E6C767]/90">
+              <div className="relative mt-5 pt-3.5 border-t border-white/15 flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.15em] text-slate-300">
                 <span>CICLO 2027</span>
                 <span className="text-white font-semibold shrink-0">
                   ABRIR ROLLO
@@ -2192,17 +2186,17 @@ function TechnicalTelemetryComponent({
           <div className="space-y-5">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-sm text-white tracking-tight flex items-center gap-2">
-                <Layers className="w-4 h-4 text-cyan-400" />
+                <Layers className="w-4 h-4 text-sky-200" />
                 Radiografía de los {stats.totalMovies} Rollos
               </h3>
-              <span className="font-mono text-[10px] text-cyan-300 font-semibold tabular-nums">
+              <span className="font-mono text-[10px] text-sky-200 font-semibold tabular-nums">
                 {stats.totalHours}h
               </span>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div className="rounded-lg bg-white/[0.025] border border-white/8 p-3 flex flex-col justify-between min-h-[100px]">
-                <p className="font-mono text-[9px] uppercase tracking-wider text-amber-300 font-bold flex items-center gap-1">
+                <p className="font-mono text-[9px] uppercase tracking-wider text-amber-200 font-bold flex items-center gap-1">
                   <Hourglass className="w-3 h-3 shrink-0" /> Más Larga
                 </p>
                 {stats.longestMovie ? (
@@ -2213,7 +2207,7 @@ function TechnicalTelemetryComponent({
                     >
                       {stats.longestMovie.movies?.title}
                     </p>
-                    <p className="font-mono text-[11px] font-semibold text-amber-300 mt-1 tabular-nums">
+                    <p className="font-mono text-[11px] font-semibold text-amber-200 mt-1 tabular-nums">
                       {stats.longestMovie.runtimeMinutes} min (
                       {formatMinutesLabel(stats.longestMovie.runtimeMinutes)})
                     </p>
@@ -2224,7 +2218,7 @@ function TechnicalTelemetryComponent({
               </div>
 
               <div className="rounded-lg bg-white/[0.025] border border-white/8 p-3 flex flex-col justify-between min-h-[100px]">
-                <p className="font-mono text-[9px] uppercase tracking-wider text-cyan-300 font-bold flex items-center gap-1">
+                <p className="font-mono text-[9px] uppercase tracking-wider text-sky-200 font-bold flex items-center gap-1">
                   <Sparkles className="w-3 h-3 shrink-0" /> Más Corta
                 </p>
                 {stats.shortestMovie ? (
@@ -2235,7 +2229,7 @@ function TechnicalTelemetryComponent({
                     >
                       {stats.shortestMovie.movies?.title}
                     </p>
-                    <p className="font-mono text-[11px] font-semibold text-cyan-300 mt-1 tabular-nums">
+                    <p className="font-mono text-[11px] font-semibold text-sky-200 mt-1 tabular-nums">
                       {stats.shortestMovie.runtimeMinutes} min (
                       {formatMinutesLabel(stats.shortestMovie.runtimeMinutes)})
                     </p>
@@ -2247,7 +2241,7 @@ function TechnicalTelemetryComponent({
 
               <div className="rounded-lg bg-white/[0.025] border border-white/8 p-3 flex flex-col justify-between min-h-[82px]">
                 <p className="font-mono text-[9px] uppercase tracking-wider text-zinc-400 flex items-center gap-1">
-                  <Clock className="w-3 h-3 text-cyan-400 shrink-0" /> Duración Prom.
+                  <Clock className="w-3 h-3 text-sky-200 shrink-0" /> Duración Prom.
                 </p>
                 <p className="text-lg font-bold text-white mt-1 tabular-nums">
                   {stats.avgRuntime > 0 ? `${stats.avgRuntime} min` : '—'}
@@ -2259,7 +2253,7 @@ function TechnicalTelemetryComponent({
 
               <div className="rounded-lg bg-white/[0.025] border border-white/8 p-3 flex flex-col justify-between min-h-[82px]">
                 <p className="font-mono text-[9px] uppercase tracking-wider text-zinc-400 flex items-center gap-1">
-                  <Repeat className="w-3 h-3 text-amber-400 shrink-0" /> Rewatch
+                  <Repeat className="w-3 h-3 text-amber-200 shrink-0" /> Rewatch
                 </p>
                 <p className="text-lg font-bold text-white mt-1 tabular-nums">
                   {stats.rewatchPct}%
@@ -2275,7 +2269,7 @@ function TechnicalTelemetryComponent({
                 <span>PROMEDIO POR EJE TÉCNICO</span>
                 <span>
                   Top:{' '}
-                  <strong className="text-cyan-300">
+                  <strong className="text-sky-200">
                     {stats.strongestAxis.label}
                   </strong>
                 </span>
@@ -2304,7 +2298,7 @@ function TechnicalTelemetryComponent({
 
           <div className="pt-4 border-t border-white/8">
             <p className="font-mono text-[10px] uppercase tracking-wider text-zinc-400 font-semibold mb-2.5 flex items-center gap-1.5">
-              <CalendarRange className="w-3.5 h-3.5 text-amber-400" /> Años de
+              <CalendarRange className="w-3.5 h-3.5 text-amber-200" /> Años de
               Estreno Más Frecuentes
             </p>
             <div className="grid grid-cols-4 gap-2">
@@ -2329,7 +2323,7 @@ function TechnicalTelemetryComponent({
           <div>
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
-                <Award className="w-4 h-4 text-amber-400" />
+                <Award className="w-4 h-4 text-amber-200" />
                 <h3 className="font-bold text-sm text-white tracking-tight">
                   Directores Destacados
                 </h3>
@@ -2361,7 +2355,7 @@ function TechnicalTelemetryComponent({
                     )}
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-white truncate">
-                        <span className="font-mono text-[11px] text-amber-300 mr-1.5 tabular-nums">
+                        <span className="font-mono text-[11px] text-amber-200 mr-1.5 tabular-nums">
                           #{i + 1}
                         </span>
                         {dir.name}
@@ -2372,7 +2366,7 @@ function TechnicalTelemetryComponent({
                       </p>
                     </div>
                   </div>
-                  <span className="font-mono text-xs font-semibold text-amber-300 bg-white/[0.04] border border-white/10 px-2 py-1 rounded-md shrink-0 tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-amber-200 bg-white/[0.04] border border-white/10 px-2 py-1 rounded-md shrink-0 tabular-nums">
                     {dir.avg.toFixed(2)}
                   </span>
                 </div>
@@ -2383,7 +2377,7 @@ function TechnicalTelemetryComponent({
           <div className="pt-4 border-t border-white/8">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
-                <Camera className="w-4 h-4 text-cyan-400" />
+                <Camera className="w-4 h-4 text-sky-200" />
                 <h3 className="font-bold text-sm text-white tracking-tight">
                   Fotografía (DoP)
                 </h3>
@@ -2419,7 +2413,7 @@ function TechnicalTelemetryComponent({
                       </p>
                     </div>
                   </div>
-                  <span className="font-mono text-xs font-semibold text-cyan-300 bg-white/[0.04] border border-white/10 px-2 py-1 rounded-md shrink-0 tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-sky-200 bg-white/[0.04] border border-white/10 px-2 py-1 rounded-md shrink-0 tabular-nums">
                     {dop.avgPhoto.toFixed(2)}
                   </span>
                 </div>
@@ -2473,7 +2467,7 @@ function TechnicalTelemetryComponent({
                         {actor.name}
                       </p>
                       <p className="font-mono text-[10px] text-zinc-400 truncate tabular-nums">
-                        <span className="text-amber-300">×{actor.count}</span> ·{' '}
+                        <span className="text-amber-200">×{actor.count}</span> ·{' '}
                         {actor.movies[0]}
                       </p>
                     </div>
@@ -2488,7 +2482,7 @@ function TechnicalTelemetryComponent({
           <div>
             <div className="flex items-center justify-between mb-1">
               <h3 className="font-bold text-sm text-white tracking-tight flex items-center gap-2">
-                <Tags className="w-4 h-4 text-amber-400" />
+                <Tags className="w-4 h-4 text-amber-200" />
                 Géneros Más Mirados
               </h3>
               <span className="font-mono text-[10px] text-zinc-500 uppercase tabular-nums">
@@ -2516,7 +2510,7 @@ function TechnicalTelemetryComponent({
                       <span className="text-zinc-400 shrink-0">
                         {g.count} ({g.pct}%) ·{' '}
                         <span className="text-zinc-500">TMDB {g.tmdbTotal}</span> ·{' '}
-                        <span className="text-amber-300 font-semibold">
+                        <span className="text-amber-200 font-semibold">
                           ★ {g.avg.toFixed(2)}
                         </span>
                       </span>
@@ -2524,7 +2518,7 @@ function TechnicalTelemetryComponent({
                     <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
                       <div
                         className={`h-full rounded-full ${
-                          i === 0 ? 'bg-amber-400/85' : 'bg-cyan-400/75'
+                          i === 0 ? 'bg-amber-200/80' : 'bg-sky-200/70'
                         }`}
                         style={{ width: `${barWidth}%` }}
                       />
@@ -2538,7 +2532,7 @@ function TechnicalTelemetryComponent({
           <div className="pt-4 border-t border-white/8 space-y-2.5">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-sm text-white tracking-tight flex items-center gap-2">
-                <Globe2 className="w-4 h-4 text-cyan-400" />
+                <Globe2 className="w-4 h-4 text-sky-200" />
                 Geografía · Países (TMDB)
               </h3>
               <span className="font-mono text-[10px] text-zinc-500 uppercase">
@@ -2568,7 +2562,7 @@ function TechnicalTelemetryComponent({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/10 font-mono text-[10px] font-bold text-cyan-300 shrink-0">
+                          <span className="px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/10 font-mono text-[10px] font-bold text-sky-200 shrink-0">
                             {country.code}
                           </span>
                           <span className="text-xs font-semibold text-white truncate">
@@ -2588,7 +2582,7 @@ function TechnicalTelemetryComponent({
 
                       <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-cyan-400/75"
+                          className="h-full rounded-full bg-sky-200/70"
                           style={{ width: `${proportionalWidth}%` }}
                         />
                       </div>
@@ -2602,8 +2596,8 @@ function TechnicalTelemetryComponent({
                   Sin datos de país en las películas cargadas
                 </p>
                 <p className="font-mono text-[10px] text-zinc-500 leading-relaxed">
-                  Guarda <span className="text-cyan-300">origin_country</span> o{' '}
-                  <span className="text-cyan-300">production_countries</span> desde TMDB para activar el mapa de países.
+                  Guarda <span className="text-sky-200">origin_country</span> o{' '}
+                  <span className="text-sky-200">production_countries</span> desde TMDB para activar el mapa de países.
                 </p>
               </div>
             )}
@@ -2640,7 +2634,7 @@ function TechnicalTelemetryComponent({
                       <div className="w-full h-6 flex items-end justify-center px-1">
                         <div
                           className={`w-full rounded-t-xs ${
-                            idx % 2 === 0 ? 'bg-amber-400/80' : 'bg-cyan-400/75'
+                            idx % 2 === 0 ? 'bg-amber-200/75' : 'bg-sky-200/70'
                           }`}
                           style={{ height: `${barHeight}%` }}
                         />
@@ -2661,13 +2655,13 @@ function TechnicalTelemetryComponent({
               <div className="grid grid-cols-2 gap-2.5 font-mono text-xs tabular-nums">
                 <div className="rounded-lg bg-white/[0.025] border border-white/8 px-3 py-2 flex items-center justify-between">
                   <span className="text-zinc-400">Este mes</span>
-                  <span className="text-cyan-300 font-bold">
+                  <span className="text-sky-200 font-bold">
                     {stats.thisMonthCount}
                   </span>
                 </div>
                 <div className="rounded-lg bg-white/[0.025] border border-white/8 px-3 py-2 flex items-center justify-between">
                   <span className="text-zinc-400">Este año</span>
-                  <span className="text-amber-300 font-bold">
+                  <span className="text-amber-200 font-bold">
                     {stats.thisYearCount}
                   </span>
                 </div>
@@ -2685,22 +2679,22 @@ function TechnicalTelemetryComponent({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl max-h-[85vh] rounded-2xl bg-[#0b0a0e] border border-[#D4AF37]/35 shadow-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-3xl max-h-[85vh] rounded-2xl bg-[#0b0c10] border border-white/20 shadow-2xl flex flex-col overflow-hidden"
           >
-            <div className="flex items-center justify-between px-6 py-4 border-b border-[#D4AF37]/20 bg-[#121015]">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-white/15 bg-[#11131a]">
               <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#F2CE6B] font-semibold">
+                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-slate-300 font-semibold">
                   CICLO 2027 · {stats.totalMovies} ROLLOS EN BÓVEDA
                 </p>
                 <h3 className="text-base font-bold text-white tracking-tight tabular-nums mt-0.5">
                   Películas 2027 ({cycle2027Stats.count}) · Promedio:{' '}
-                  <span className="text-[#F2CE6B]">
+                  <span className="text-amber-200">
                     {cycle2027Stats.avgMinutes > 0
                       ? `${cycle2027Stats.avgMinutes} min`
                       : '—'}
                   </span>{' '}
                   · Total:{' '}
-                  <span className="text-[#F2CE6B]">
+                  <span className="text-sky-200">
                     {cycle2027Stats.totalHours}h
                   </span>
                 </h3>
@@ -2729,14 +2723,14 @@ function TechnicalTelemetryComponent({
                       }
                     }}
                     placeholder="Buscar película (ej. Vengadores: Endgame, Ciudad de Dios)..."
-                    className="w-full rounded-lg bg-black/60 border border-white/12 pl-9 pr-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#D4AF37]/65"
+                    className="w-full rounded-lg bg-black/60 border border-white/12 pl-9 pr-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/40"
                   />
                 </div>
                 <button
                   type="button"
                   onClick={handleSearch2027}
                   disabled={isSearching2027}
-                  className="rounded-lg bg-[#D4AF37]/18 hover:bg-[#D4AF37]/28 disabled:opacity-50 border border-[#D4AF37]/45 px-4 py-2 font-mono text-xs font-bold text-[#F2CE6B] transition cursor-pointer shrink-0"
+                  className="rounded-lg bg-white/[0.1] hover:bg-white/[0.16] disabled:opacity-50 border border-white/25 px-4 py-2 font-mono text-xs font-bold text-slate-100 transition cursor-pointer shrink-0"
                 >
                   {isSearching2027 ? 'BUSCANDO...' : 'BUSCAR'}
                 </button>
@@ -2755,7 +2749,7 @@ function TechnicalTelemetryComponent({
                         onClick={() => handleSelectCandidate2027(cand)}
                         className={`flex items-center gap-3 rounded-xl p-2 text-left border transition cursor-pointer ${
                           isSelected
-                            ? 'bg-[#D4AF37]/15 border-[#F2CE6B]/70'
+                            ? 'bg-white/[0.12] border-white/45'
                             : 'bg-white/[0.025] border-white/10 hover:border-white/25'
                         }`}
                       >
@@ -2786,7 +2780,7 @@ function TechnicalTelemetryComponent({
                         </div>
 
                         {isSelected && (
-                          <Check className="w-4 h-4 text-[#F2CE6B] shrink-0" />
+                          <Check className="w-4 h-4 text-slate-200 shrink-0" />
                         )}
                       </button>
                     );
@@ -2832,7 +2826,7 @@ function TechnicalTelemetryComponent({
                   value={movieRuntime2027}
                   onChange={(e) => setMovieRuntime2027(e.target.value)}
                   placeholder="Min real"
-                  className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2.5 py-2 text-xs font-mono text-white placeholder:text-zinc-500 tabular-nums focus:outline-none focus:border-[#D4AF37]/60"
+                  className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2.5 py-2 text-xs font-mono text-white placeholder:text-zinc-500 tabular-nums focus:outline-none focus:border-white/35"
                 />
 
                 <input
@@ -2844,7 +2838,7 @@ function TechnicalTelemetryComponent({
                   value={movieRating2027}
                   onChange={(e) => setMovieRating2027(e.target.value)}
                   placeholder="Nota 0-10"
-                  className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2.5 py-2 text-xs font-mono text-white tabular-nums focus:outline-none focus:border-[#D4AF37]/60"
+                  className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2.5 py-2 text-xs font-mono text-white tabular-nums focus:outline-none focus:border-white/35"
                 />
 
                 <select
@@ -2852,7 +2846,7 @@ function TechnicalTelemetryComponent({
                   onChange={(e) =>
                     setMovieFormat2027(e.target.value as WatchFormat)
                   }
-                  className="sm:col-span-1.5 rounded-lg bg-black/60 border border-white/10 px-1.5 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-[#D4AF37]/60"
+                  className="sm:col-span-1.5 rounded-lg bg-black/60 border border-white/10 px-1.5 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-white/35"
                 >
                   <option value="Cine">Cine</option>
                   <option value="Smart TV">TV</option>
@@ -2863,7 +2857,7 @@ function TechnicalTelemetryComponent({
                 <button
                   type="submit"
                   disabled={isSaving2027}
-                  className="sm:col-span-1.5 rounded-lg bg-[#D4AF37]/20 hover:bg-[#D4AF37]/30 disabled:opacity-50 border border-[#D4AF37]/50 px-2.5 py-2 font-mono text-xs font-bold text-[#F2CE6B] transition cursor-pointer"
+                  className="sm:col-span-1.5 rounded-lg bg-white/[0.1] hover:bg-white/[0.16] disabled:opacity-50 border border-white/25 px-2.5 py-2 font-mono text-xs font-bold text-slate-100 transition cursor-pointer"
                 >
                   {isSaving2027 ? '...' : '+ Add'}
                 </button>
@@ -2881,7 +2875,7 @@ function TechnicalTelemetryComponent({
                   return (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.025] border border-[#D4AF37]/15 p-2.5"
+                      className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.025] border border-white/10 p-2.5"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         {item.movies?.poster_url ? (
@@ -2903,7 +2897,7 @@ function TechnicalTelemetryComponent({
                           </p>
                           <p className="font-mono text-[10px] text-zinc-400 mt-0.5 tabular-nums">
                             {item.watched_at} · {item.format} ·{' '}
-                            <span className="text-[#F2CE6B] font-semibold">
+                            <span className="text-amber-200 font-semibold">
                               {mins > 0
                                 ? `${mins} min (${formatMinutesLabel(mins)})`
                                 : '—'}
@@ -2913,7 +2907,7 @@ function TechnicalTelemetryComponent({
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono text-xs font-bold text-[#F2CE6B] bg-[#D4AF37]/10 border border-[#D4AF37]/30 px-2.5 py-1 rounded-md tabular-nums">
+                        <span className="font-mono text-xs font-bold text-slate-100 bg-white/[0.08] border border-white/20 px-2.5 py-1 rounded-md tabular-nums">
                           {getCycle2027Score(item).toFixed(1)}
                         </span>
                         <button
@@ -2946,7 +2940,7 @@ function TechnicalTelemetryComponent({
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
               <div>
-                <p className="font-mono text-[10px] uppercase tracking-widest text-amber-300 font-semibold">
+                <p className="font-mono text-[10px] uppercase tracking-widest text-amber-200 font-semibold">
                   {archiveModal.eyebrow}
                 </p>
                 <h3 className="text-base font-bold text-white tracking-tight tabular-nums">
@@ -2992,7 +2986,7 @@ function TechnicalTelemetryComponent({
                     </p>
                   </div>
 
-                  <span className="font-mono text-xs font-bold text-amber-300 bg-white/[0.04] border border-white/10 px-2 py-1 rounded-md shrink-0 tabular-nums">
+                  <span className="font-mono text-xs font-bold text-amber-200 bg-white/[0.04] border border-white/10 px-2 py-1 rounded-md shrink-0 tabular-nums">
                     {getDisplayScore(item)}
                   </span>
                 </div>
