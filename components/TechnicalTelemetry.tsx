@@ -416,15 +416,12 @@ const AXIS_CONFIG = [
 const PANEL_SURFACE =
   'rounded-xl bg-[#0b0c10] border border-zinc-800 shadow-[0_10px_24px_rgba(0,0,0,0.45)]';
 
-// Base gris cristalizada sobria y ligera para móviles
 const GREY_CARD_SURFACE =
   'relative h-full overflow-hidden rounded-2xl bg-gradient-to-b from-zinc-700/20 via-zinc-900/80 to-[#0a0b0e] border border-zinc-600/45 hover:border-zinc-400/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_10px_24px_rgba(0,0,0,0.55)] transition-colors flex flex-col justify-between';
 
-// Borde más grueso + color de acento + remate decorativo para Bóveda Activa
 const VAULT_ACCENT_CARD =
   'relative h-full overflow-hidden rounded-2xl bg-gradient-to-b from-amber-500/10 via-zinc-900/85 to-[#0a0b0e] border-2 border-amber-400/65 hover:border-amber-300 shadow-[inset_0_1px_0_rgba(253,230,138,0.22),0_12px_28px_rgba(0,0,0,0.6)] transition-colors flex flex-col justify-between';
 
-// Borde más grueso + color de acento + remate decorativo para Películas 2027
 const CYCLE_2027_ACCENT_CARD =
   'relative h-full overflow-hidden rounded-2xl bg-gradient-to-br from-sky-500/10 via-zinc-900/85 to-[#0a0b0e] border-2 border-sky-400/65 hover:border-sky-300 shadow-[inset_0_1px_0_rgba(186,230,253,0.22),0_12px_28px_rgba(0,0,0,0.6)] transition-colors flex flex-col justify-between';
 
@@ -438,6 +435,7 @@ function TechnicalTelemetryComponent({
     null
   );
   const [castFilter, setCastFilter] = useState<CastFilter>('ALL');
+  const [showAllDirectors, setShowAllDirectors] = useState(false);
 
   const [cycle2027ModalOpen, setCycle2027ModalOpen] = useState(false);
   const [local2027Entries, setLocal2027Entries] = useState<WatchLogEntry[]>(
@@ -758,20 +756,20 @@ function TechnicalTelemetryComponent({
     const weightedScore = (avg: number, count: number) =>
       avg * (1 - 0.12 / Math.sqrt(count));
 
-    const topDirectors = Array.from(directorMap.entries())
+    // Promedio real en todas sus películas, filtrado a directores con >= 2 películas
+    const qualifiedDirectors = Array.from(directorMap.entries())
+      .filter(([, val]) => val.count >= 2)
       .map(([name, val]) => {
         const avg = Number((val.totalScore / val.count).toFixed(2));
         return {
           name,
           count: val.count,
           avg,
-          weighted: weightedScore(avg, val.count),
           bestMovie: val.bestMovie,
           bestPoster: val.bestPoster,
         };
       })
-      .sort((a, b) => b.weighted - a.weighted || b.count - a.count)
-      .slice(0, 5);
+      .sort((a, b) => b.avg - a.avg || b.count - a.count);
 
     const mostWatchedDirector =
       Array.from(directorMap.entries())
@@ -898,7 +896,7 @@ function TechnicalTelemetryComponent({
       mostWatchedDirector,
       featuredCastPerson,
       favoriteGenre,
-      topDirectors,
+      qualifiedDirectors,
       topDops,
       topGenres,
       assignedGenreTotal,
@@ -912,6 +910,13 @@ function TechnicalTelemetryComponent({
       topReleaseYears,
     };
   }, [vaultLogs, castFilter]);
+
+  const visibleDirectors = useMemo(() => {
+    if (!stats) return [];
+    return showAllDirectors
+      ? stats.qualifiedDirectors
+      : stats.qualifiedDirectors.slice(0, 20);
+  }, [stats, showAllDirectors]);
 
   const openDecadeModal = (decade: string) => {
     const startYear = Number(decade.replace('s', ''));
@@ -1073,14 +1078,13 @@ function TechnicalTelemetryComponent({
     <section className="space-y-6">
       {/* FILA 1: GRIS CRISTALIZADO LIGERO + BÓVEDA Y 2027 CON BORDE GRUESO Y ACENTO */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
-        {/* 1. BÓVEDA ACTIVA (Borde grueso ámbar/dorado + detalle decorativo) */}
+        {/* 1. BÓVEDA ACTIVA */}
         <div
           onClick={onOpenVault}
           className={`${VAULT_ACCENT_CARD} min-h-[232px] sm:min-h-[256px] p-6 xl:p-5 ${
             onOpenVault ? 'cursor-pointer' : ''
           }`}
         >
-          {/* Franja decorativa superior y esquina */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-500/40 via-amber-300 to-amber-500/40"
@@ -1354,12 +1358,11 @@ function TechnicalTelemetryComponent({
           </div>
         </div>
 
-        {/* 5. PELÍCULAS 2027 (Borde grueso cian/hielo + detalle decorativo) */}
+        {/* 5. PELÍCULAS 2027 */}
         <div
           onClick={() => setCycle2027ModalOpen(true)}
           className={`${CYCLE_2027_ACCENT_CARD} min-h-[232px] sm:min-h-[256px] p-6 xl:p-5 cursor-pointer`}
         >
-          {/* Franja decorativa superior y esquina */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-sky-500/40 via-sky-300 to-sky-500/40"
@@ -1565,57 +1568,78 @@ function TechnicalTelemetryComponent({
 
         <div className={`${PANEL_SURFACE} lg:col-span-4 p-5 space-y-5`}>
           <div>
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <Award className="w-4 h-4 text-zinc-300" />
-                <h3 className="font-bold text-sm text-white tracking-tight">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <Award className="w-4 h-4 text-zinc-300 shrink-0" />
+                <h3 className="font-bold text-sm text-white tracking-tight truncate">
                   Directores Destacados
                 </h3>
               </div>
-              <span className="font-mono text-[10px] text-zinc-500 uppercase">
-                Ponderado
+              <span className="font-mono text-[10px] text-zinc-400 uppercase shrink-0 tabular-nums">
+                Mín. 2 pel. · Prom. real
               </span>
             </div>
 
-            <div className="space-y-2">
-              {stats.topDirectors.map((dir, i) => (
-                <div
-                  key={dir.name}
-                  className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.02] border border-zinc-800 hover:border-zinc-600 p-2.5 transition"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    {dir.bestPoster ? (
-                      <img
-                        src={dir.bestPoster}
-                        alt={dir.bestMovie}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-9 h-13 rounded object-cover border border-zinc-700 shrink-0"
-                      />
-                    ) : (
-                      <div className="w-9 h-13 rounded bg-zinc-900 flex items-center justify-center font-mono text-xs text-zinc-500 shrink-0">
-                        0{i + 1}
+            {visibleDirectors.length === 0 ? (
+              <p className="font-mono text-xs text-zinc-500 py-4 text-center">
+                Aún no hay directores con 2 o más películas registradas.
+              </p>
+            ) : (
+              <div
+                className={`space-y-2 ${
+                  showAllDirectors ? 'max-h-[460px] overflow-y-auto pr-1' : ''
+                }`}
+              >
+                {visibleDirectors.map((dir, i) => (
+                  <div
+                    key={dir.name}
+                    className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.02] border border-zinc-800 hover:border-zinc-600 p-2.5 transition"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {dir.bestPoster ? (
+                        <img
+                          src={dir.bestPoster}
+                          alt={dir.bestMovie}
+                          loading="lazy"
+                          decoding="async"
+                          className="w-9 h-13 rounded object-cover border border-zinc-700 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-9 h-13 rounded bg-zinc-900 flex items-center justify-center font-mono text-xs text-zinc-500 shrink-0">
+                          {String(i + 1).padStart(2, '0')}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">
+                          <span className="font-mono text-[11px] text-zinc-300 mr-1.5 tabular-nums">
+                            #{i + 1}
+                          </span>
+                          {dir.name}
+                        </p>
+                        <p className="font-mono text-[10px] text-zinc-400 truncate mt-0.5 tabular-nums">
+                          {dir.count} obras · {dir.bestMovie}
+                        </p>
                       </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-white truncate">
-                        <span className="font-mono text-[11px] text-zinc-300 mr-1.5 tabular-nums">
-                          #{i + 1}
-                        </span>
-                        {dir.name}
-                      </p>
-                      <p className="font-mono text-[10px] text-zinc-400 truncate mt-0.5 tabular-nums">
-                        {dir.count} {dir.count === 1 ? 'obra' : 'obras'} ·{' '}
-                        {dir.bestMovie}
-                      </p>
                     </div>
+                    <span className="font-mono text-xs font-semibold text-zinc-200 bg-zinc-900 border border-zinc-700 px-2 py-1 rounded-md shrink-0 tabular-nums">
+                      {dir.avg.toFixed(2)}
+                    </span>
                   </div>
-                  <span className="font-mono text-xs font-semibold text-zinc-200 bg-zinc-900 border border-zinc-700 px-2 py-1 rounded-md shrink-0 tabular-nums">
-                    {dir.avg.toFixed(2)}
-                  </span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
+
+            {stats.qualifiedDirectors.length > 20 && (
+              <button
+                type="button"
+                onClick={() => setShowAllDirectors((prev) => !prev)}
+                className="mt-2.5 w-full py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 font-mono text-[10px] uppercase tracking-wider text-zinc-300 transition cursor-pointer tabular-nums"
+              >
+                {showAllDirectors
+                  ? 'Mostrar Top 20'
+                  : `Ver todos (${stats.qualifiedDirectors.length})`}
+              </button>
+            )}
           </div>
 
           <div className="pt-4 border-t border-zinc-800">
