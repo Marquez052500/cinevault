@@ -570,6 +570,7 @@ function TechnicalTelemetryComponent({
       }
     >();
     const genreMap = new Map<string, { count: number; totalScore: number }>();
+    let assignedGenreTotal = 0;
     const countryMap = new Map<
       string,
       {
@@ -616,21 +617,17 @@ function TechnicalTelemetryComponent({
         releaseYearMap.set(year, (releaseYearMap.get(year) || 0) + 1);
       }
 
-      // Deduplicamos géneros dentro de la misma película para no inflar el conteo por repetición
-      const uniqueGenres = Array.from(
-        new Set(
-          (log.movies?.genres || [])
-            .map((g) => (typeof g === 'string' ? g.trim() : ''))
-            .filter(Boolean)
-        )
-      );
-      uniqueGenres.forEach((g) => {
-        const prevG = genreMap.get(g) || { count: 0, totalScore: 0 };
-        genreMap.set(g, {
-          count: prevG.count + 1,
-          totalScore: prevG.totalScore + score,
-        });
+      // Una película aporta 1 a su género principal para que el total sume exacto n (665)
+      const cleanGenres = (log.movies?.genres || [])
+        .map((g) => (typeof g === 'string' ? g.trim() : ''))
+        .filter(Boolean);
+      const primaryGenre = cleanGenres[0] || 'Sin género';
+      const prevG = genreMap.get(primaryGenre) || { count: 0, totalScore: 0 };
+      genreMap.set(primaryGenre, {
+        count: prevG.count + 1,
+        totalScore: prevG.totalScore + score,
       });
+      assignedGenreTotal += 1;
 
       const countries = extractMovieCountries(log.movies);
       countries.forEach((c) => {
@@ -792,7 +789,7 @@ function TechnicalTelemetryComponent({
       .map(([name, val]) => ({
         name,
         count: val.count,
-        coveragePct: Math.min(100, Math.round((val.count / n) * 100)),
+        pct: Math.round((val.count / n) * 100),
         avg: Number((val.totalScore / val.count).toFixed(2)),
       }))
       .sort((a, b) => b.count - a.count || b.avg - a.avg)
@@ -869,6 +866,7 @@ function TechnicalTelemetryComponent({
       topDirectors,
       topDops,
       topGenres,
+      assignedGenreTotal,
       maxGenreCount,
       topCountries,
       maxCountryCount,
@@ -1312,14 +1310,14 @@ function TechnicalTelemetryComponent({
 
                 <p className="font-mono text-xs text-zinc-400 mt-2 tabular-nums">
                   <span className="text-amber-300 font-semibold">
-                    {stats.favoriteGenre?.coveragePct ?? 0}%
+                    {stats.favoriteGenre?.pct ?? 0}%
                   </span>{' '}
-                  de títulos · ★{' '}
+                  de {stats.totalMovies} rollos · ★{' '}
                   {stats.favoriteGenre ? stats.favoriteGenre.avg.toFixed(2) : '—'}
                 </p>
 
                 <p className="font-mono text-[11px] text-zinc-500 mt-1 tabular-nums">
-                  {stats.favoriteGenre?.count ?? 0} películas etiquetadas
+                  {stats.favoriteGenre?.count ?? 0} rollos principales
                 </p>
               </div>
 
@@ -1333,13 +1331,13 @@ function TechnicalTelemetryComponent({
                 <div
                   className="h-full rounded-full bg-amber-400/85"
                   style={{
-                    width: `${Math.min(100, stats.favoriteGenre?.coveragePct ?? 0)}%`,
+                    width: `${Math.min(100, stats.favoriteGenre?.pct ?? 0)}%`,
                   }}
                 />
               </div>
               <div className="flex justify-between font-mono text-[9px] uppercase tracking-wider text-zinc-500 font-semibold tabular-nums">
-                <span>Presencia en bóveda</span>
-                <span>{stats.favoriteGenre?.coveragePct ?? 0}%</span>
+                <span>Participación</span>
+                <span>{stats.favoriteGenre?.pct ?? 0}%</span>
               </div>
             </div>
           </motion.div>
@@ -1723,12 +1721,12 @@ function TechnicalTelemetryComponent({
                 <Tags className="w-4 h-4 text-amber-400" />
                 Géneros Más Mirados
               </h3>
-              <span className="font-mono text-[10px] text-zinc-500 uppercase">
-                Prom. Real
+              <span className="font-mono text-[10px] text-zinc-500 uppercase tabular-nums">
+                {stats.assignedGenreTotal}/{stats.totalMovies}
               </span>
             </div>
-            <p className="font-mono text-[10px] text-zinc-500 mb-3">
-              Una película puede pertenecer a varios géneros (no suman {stats.totalMovies}).
+            <p className="font-mono text-[10px] text-zinc-500 mb-3 tabular-nums">
+              Género principal por película · Suma exacta: {stats.assignedGenreTotal} rollos.
             </p>
 
             <div className="space-y-2.5">
@@ -1742,7 +1740,7 @@ function TechnicalTelemetryComponent({
                     <div className="flex justify-between gap-2 font-mono text-[11px] tabular-nums">
                       <span className="text-zinc-200 truncate">{g.name}</span>
                       <span className="text-zinc-400 shrink-0">
-                        {g.count} pel. ({g.coveragePct}%) ·{' '}
+                        {g.count} pel. ({g.pct}%) ·{' '}
                         <span className="text-amber-300 font-semibold">
                           ★ {g.avg.toFixed(2)}
                         </span>
