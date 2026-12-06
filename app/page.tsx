@@ -10,6 +10,7 @@ import EditingSuiteLab from '@/components/EditingSuiteLab';
 import FilmstripReel from '@/components/FilmstripReel';
 import {
   WatchLogEntry,
+  YearMovieInput,
   getTechnicalScore,
 } from '@/types/vault';
 import TechnicalTelemetry from '@/components/TechnicalTelemetry';
@@ -30,6 +31,8 @@ import {
   Users,
   Pencil,
 } from 'lucide-react';
+
+const CYCLE_2027_STORAGE_KEY = 'cine_cycle_2027_entries_v1';
 
 export default function DashboardPage() {
   const [logs, setLogs] = useState<WatchLogEntry[]>([]);
@@ -86,6 +89,116 @@ export default function DashboardPage() {
   useEffect(() => {
     fetchLogs();
   }, [fetchLogs]);
+
+  const handleAddYearMovie = useCallback(
+    async (input: YearMovieInput) => {
+      const clampedRating = Number(
+        Math.min(10, Math.max(0, Number(input.rating) || 0)).toFixed(1)
+      );
+      const watchedDate =
+        input.watchedAt || `2027-${new Date().toISOString().slice(5, 10)}`;
+
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      let movieId: string | null = null;
+
+      if (input.tmdbId && input.tmdbId > 0) {
+        const { data: existingMovie } = await supabase
+          .from('movies')
+          .select('id, runtime')
+          .eq('tmdb_id', input.tmdbId)
+          .maybeSingle();
+
+        if (existingMovie?.id) {
+          movieId = existingMovie.id;
+          if (
+            input.runtime &&
+            input.runtime > 0 &&
+            existingMovie.runtime !== input.runtime
+          ) {
+            await supabase
+              .from('movies')
+              .update({ runtime: input.runtime })
+              .eq('id', existingMovie.id);
+          }
+        }
+      }
+
+      if (!movieId) {
+        const { data: insertedMovie, error: movieError } = await supabase
+          .from('movies')
+          .insert({
+            tmdb_id: input.tmdbId && input.tmdbId > 0 ? input.tmdbId : null,
+            title: input.title.trim(),
+            release_year: input.releaseYear ?? 2027,
+            director: input.director ?? null,
+            poster_url: input.posterUrl ?? null,
+            runtime: input.runtime ?? null,
+          })
+          .select('id')
+          .single();
+
+        if (movieError || !insertedMovie?.id) {
+          return;
+        }
+        movieId = insertedMovie.id;
+      }
+
+      const { error: logError } = await supabase.from('watch_logs').insert({
+        user_id: user?.id,
+        movie_id: movieId,
+        watched_at: watchedDate,
+        format: input.format || 'Cine',
+        rewatch: false,
+        cinematography: clampedRating,
+        screenplay: clampedRating,
+        sound: clampedRating,
+        direction: clampedRating,
+        pacing: clampedRating,
+        year_rating: clampedRating,
+        archive_bucket: 'CYCLE_2027',
+      });
+
+      if (!logError) {
+        cinemaAudio.playSprocketTick();
+        await fetchLogs();
+      }
+    },
+    [supabase, fetchLogs]
+  );
+
+  const handleDeleteYearMovie = useCallback(
+    async (entryId: string) => {
+      const { error } = await supabase
+        .from('watch_logs')
+        .delete()
+        .eq('id', entryId);
+
+      if (!error) {
+        cinemaAudio.playSlateSnap();
+        setLogs((prev) => prev.filter((item) => item.id !== entryId));
+        if (typeof window !== 'undefined') {
+          try {
+            const raw = window.localStorage.getItem(CYCLE_2027_STORAGE_KEY);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed)) {
+                window.localStorage.setItem(
+                  CYCLE_2027_STORAGE_KEY,
+                  JSON.stringify(parsed.filter((item) => item?.id !== entryId))
+                );
+              }
+            }
+          } catch {
+            // Ignorar errores de almacenamiento local
+          }
+        }
+      }
+    },
+    [supabase]
+  );
 
   const handleSignOut = async () => {
     cinemaAudio.playSlateSnap();
@@ -307,6 +420,8 @@ export default function DashboardPage() {
               logs={logs}
               selectedLog={selectedLog}
               onOpenVault={() => switchTab('vault')}
+              onAddYearMovie={handleAddYearMovie}
+              onDeleteYearMovie={handleDeleteYearMovie}
             />
 
             <FilmstripReel
