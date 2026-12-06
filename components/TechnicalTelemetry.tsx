@@ -6,9 +6,9 @@ import {
   WatchFormat,
   WatchLogEntry,
   YearMovieInput,
+  getCycle2027Score,
   getDisplayScore,
-  getYearEntryScore,
-  isCurrentYearEntry,
+  isCycle2027Entry,
 } from '@/types/vault';
 import {
   Film,
@@ -26,7 +26,7 @@ import {
   Globe2,
   Hourglass,
   Sparkles,
-  CalendarCheck,
+  Clapperboard as ReelIcon,
   Plus,
 } from 'lucide-react';
 
@@ -213,23 +213,23 @@ function getInitials(name: string): string {
     .toUpperCase();
 }
 
-function buildLocalYearEntry(
+function buildCycle2027Entry(
   input: YearMovieInput,
   index: number
 ): WatchLogEntry {
   const nowIso = new Date().toISOString();
-  const watchedDate = input.watchedAt || nowIso.slice(0, 10);
+  const watchedDate = input.watchedAt || `2027-${nowIso.slice(5, 10)}`;
   const clampedRating = Number(
     Math.min(10, Math.max(0, Number(input.rating) || 0)).toFixed(1)
   );
   const cleanTitle = input.title.trim();
 
   return {
-    id: `year-${Date.now()}-${index}`,
-    user_id: 'local-year-bucket',
-    movie_id: `year-movie-${Date.now()}-${index}`,
+    id: `c2027-${Date.now()}-${index}`,
+    user_id: 'cycle-2027-bucket',
+    movie_id: `c2027-movie-${Date.now()}-${index}`,
     watched_at: watchedDate,
-    format: input.format || 'Smart TV',
+    format: input.format || 'Cine',
     rewatch: false,
     cinematography: clampedRating,
     screenplay: clampedRating,
@@ -238,14 +238,14 @@ function buildLocalYearEntry(
     pacing: clampedRating,
     personal_note: null,
     created_at: nowIso,
-    archive_bucket: 'CURRENT_YEAR',
+    archive_bucket: 'CYCLE_2027',
     year_rating: clampedRating,
     scene_notes: [],
     movies: {
-      id: `year-movie-${Date.now()}-${index}`,
+      id: `c2027-movie-${Date.now()}-${index}`,
       tmdb_id: 0,
       title: cleanTitle,
-      release_year: new Date().getFullYear(),
+      release_year: 2027,
       director: null,
       cinematographer: null,
       poster_url: null,
@@ -297,6 +297,13 @@ const PANEL_SURFACE =
 const TOP_CARD_SURFACE =
   'relative h-full overflow-hidden rounded-xl bg-[#090a0f] border border-white/10 border-t-white/15 group-hover:border-white/25 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_28px_rgba(0,0,0,0.6)] transition-colors flex flex-col justify-between';
 
+// Estética cinematográfica premium exclusiva para Bóveda Activa y Películas 2027
+const CINEMA_VAULT_SURFACE =
+  'relative h-full overflow-hidden rounded-2xl bg-gradient-to-b from-[#151418] via-[#0c0c10] to-[#08080a] border border-[#D4AF37]/30 group-hover:border-[#D4AF37]/65 p-5 shadow-[inset_0_1px_0_rgba(212,175,55,0.18),0_18px_42px_rgba(0,0,0,0.75)] transition-all flex flex-col justify-between';
+
+const CINEMA_2027_SURFACE =
+  'relative h-full overflow-hidden rounded-2xl bg-gradient-to-br from-[#171316] via-[#0d0c11] to-[#08080b] border border-[#D4AF37]/40 group-hover:border-[#F2CE6B]/75 p-5 shadow-[inset_0_1px_0_rgba(242,206,107,0.22),0_18px_45px_rgba(0,0,0,0.8)] transition-all flex flex-col justify-between';
+
 function TechnicalTelemetryComponent({
   logs,
   onOpenVault,
@@ -307,32 +314,34 @@ function TechnicalTelemetryComponent({
   );
   const [castFilter, setCastFilter] = useState<CastFilter>('ALL');
 
-  const [yearModalOpen, setYearModalOpen] = useState(false);
-  const [localYearEntries, setLocalYearEntries] = useState<WatchLogEntry[]>([]);
-  const [yearTitle, setYearTitle] = useState('');
-  const [yearRating, setYearRating] = useState('7.5');
-  const [yearFormat, setYearFormat] = useState<WatchFormat>('Smart TV');
-  const [isSavingYear, setIsSavingYear] = useState(false);
+  const [cycle2027ModalOpen, setCycle2027ModalOpen] = useState(false);
+  const [local2027Entries, setLocal2027Entries] = useState<WatchLogEntry[]>(
+    []
+  );
+  const [movieTitle2027, setMovieTitle2027] = useState('');
+  const [movieRating2027, setMovieRating2027] = useState('8.0');
+  const [movieFormat2027, setMovieFormat2027] = useState<WatchFormat>('Cine');
+  const [isSaving2027, setIsSaving2027] = useState(false);
 
-  // Historial principal de la bóveda (excluye por completo las películas del año)
+  // Bóveda histórica (665 rollos): excluye por completo las entradas de 2027
   const vaultLogs = useMemo(
-    () => logs.filter((entry) => !isCurrentYearEntry(entry)),
+    () => logs.filter((entry) => !isCycle2027Entry(entry)),
     [logs]
   );
 
-  // Películas vistas este año (separadas del historial de 665 rollos)
-  const yearLogs = useMemo(() => {
-    const externalYear = logs.filter((entry) => isCurrentYearEntry(entry));
-    const existingIds = new Set(externalYear.map((item) => item.id));
+  // Películas del ciclo 2027: completamente independientes de la bóveda histórica
+  const cycle2027Logs = useMemo(() => {
+    const external2027 = logs.filter((entry) => isCycle2027Entry(entry));
+    const existingIds = new Set(external2027.map((item) => item.id));
     const merged = [
-      ...externalYear,
-      ...localYearEntries.filter((item) => !existingIds.has(item.id)),
+      ...external2027,
+      ...local2027Entries.filter((item) => !existingIds.has(item.id)),
     ];
     return merged.sort((a, b) => b.created_at.localeCompare(a.created_at));
-  }, [logs, localYearEntries]);
+  }, [logs, local2027Entries]);
 
-  const yearStats = useMemo(() => {
-    const count = yearLogs.length;
+  const cycle2027Stats = useMemo(() => {
+    const count = cycle2027Logs.length;
     if (count === 0) {
       return {
         count: 0,
@@ -341,17 +350,17 @@ function TechnicalTelemetryComponent({
       };
     }
 
-    const totalScore = yearLogs.reduce(
-      (acc, entry) => acc + getYearEntryScore(entry),
+    const totalScore = cycle2027Logs.reduce(
+      (acc, entry) => acc + getCycle2027Score(entry),
       0
     );
 
     return {
       count,
       avgScore: (totalScore / count).toFixed(2),
-      items: yearLogs,
+      items: cycle2027Logs,
     };
-  }, [yearLogs]);
+  }, [cycle2027Logs]);
 
   const stats = useMemo(() => {
     if (vaultLogs.length === 0) return null;
@@ -744,33 +753,33 @@ function TechnicalTelemetryComponent({
     });
   };
 
-  const handleCreateYearEntry = async (e: FormEvent) => {
+  const handleCreate2027Entry = async (e: FormEvent) => {
     e.preventDefault();
-    const cleanTitle = yearTitle.trim();
-    const parsedRating = Number(yearRating);
+    const cleanTitle = movieTitle2027.trim();
+    const parsedRating = Number(movieRating2027);
     if (!cleanTitle || Number.isNaN(parsedRating)) return;
 
     const payload: YearMovieInput = {
       title: cleanTitle,
       rating: Math.min(10, Math.max(0, parsedRating)),
-      watchedAt: new Date().toISOString().slice(0, 10),
-      format: yearFormat,
+      watchedAt: `2027-${new Date().toISOString().slice(5, 10)}`,
+      format: movieFormat2027,
     };
 
-    setIsSavingYear(true);
+    setIsSaving2027(true);
     try {
       if (onAddYearMovie) {
         await onAddYearMovie(payload);
       } else {
-        setLocalYearEntries((prev) => [
-          buildLocalYearEntry(payload, prev.length),
+        setLocal2027Entries((prev) => [
+          buildCycle2027Entry(payload, prev.length),
           ...prev,
         ]);
       }
-      setYearTitle('');
-      setYearRating('7.5');
+      setMovieTitle2027('');
+      setMovieRating2027('8.0');
     } finally {
-      setIsSavingYear(false);
+      setIsSaving2027(false);
     }
   };
 
@@ -800,61 +809,64 @@ function TechnicalTelemetryComponent({
       : 'PELÍCULAS DEL INTÉRPRETE MÁS VISTO';
 
   const featuredActorImage = stats.featuredCastPerson?.posters?.[0] || null;
-  const currentYearLabel = new Date().getFullYear();
 
   return (
     <section className="space-y-6">
-      {/* FILA 1: TARJETAS PRINCIPALES + TARJETA APARTE DE PELÍCULAS DEL AÑO */}
+      {/* FILA 1: BÓVEDA (ESTÉTICA CINEMA GOLD) + TARJETAS + PELÍCULAS 2027 (ESTÉTICA CINEMA GOLD) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
-        {/* 1. BÓVEDA ACTIVA (665 ROLLOS) */}
+        {/* 1. BÓVEDA ACTIVA (665 ROLLOS — ESTÉTICA CINEMATOGRÁFICA PREMIUM) */}
         <div className="group">
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22 }}
-            whileHover={{ y: -2 }}
+            transition={{ duration: 0.24 }}
+            whileHover={{ y: -3 }}
             onClick={onOpenVault}
-            className={`${TOP_CARD_SURFACE} cursor-pointer`}
+            className={`${CINEMA_VAULT_SURFACE} cursor-pointer`}
           >
-            <span className="pointer-events-none absolute top-2 left-2 w-2.5 h-2.5 border-t border-l border-white/20 group-hover:border-cyan-400/60 transition-colors" />
-            <span className="pointer-events-none absolute top-2 right-2 w-2.5 h-2.5 border-t border-r border-white/20 group-hover:border-cyan-400/60 transition-colors" />
-            <span className="pointer-events-none absolute bottom-2 left-2 w-2.5 h-2.5 border-b border-l border-white/20 group-hover:border-cyan-400/60 transition-colors" />
-            <span className="pointer-events-none absolute bottom-2 right-2 w-2.5 h-2.5 border-b border-r border-white/20 group-hover:border-cyan-400/60 transition-colors" />
+            {/* Halo dorado sutil de sala de proyección */}
+            <div className="pointer-events-none absolute -top-16 -right-16 w-40 h-40 rounded-full bg-[#D4AF37]/10 blur-2xl group-hover:bg-[#D4AF37]/18 transition-colors" />
 
-            <div className="flex items-start justify-between gap-3">
+            {/* Guías de encuadre / viewfinder */}
+            <span className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t border-l border-[#D4AF37]/50" />
+            <span className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t border-r border-[#D4AF37]/50" />
+            <span className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b border-l border-[#D4AF37]/50" />
+            <span className="pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b border-r border-[#D4AF37]/50" />
+
+            <div className="relative flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-400 font-bold">
-                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-[#E6C767] font-bold">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#E6C767] shadow-[0_0_8px_rgba(230,199,103,0.8)]" />
                     Bóveda Activa
                   </span>
-                  <span className="font-mono text-[10px] font-semibold text-zinc-300 bg-white/[0.04] border border-white/10 px-2 py-0.5 rounded-md group-hover:border-cyan-400/40 group-hover:text-cyan-300 transition-colors">
+                  <span className="font-mono text-[10px] font-semibold text-[#F2CE6B] bg-[#D4AF37]/10 border border-[#D4AF37]/30 px-2 py-0.5 rounded-md group-hover:bg-[#D4AF37]/20 transition-colors">
                     VER TODAS
                   </span>
                 </div>
 
-                <p className="text-4xl font-bold text-white mt-2.5 tracking-tight tabular-nums leading-none">
+                <p className="text-[42px] font-bold text-white mt-2.5 tracking-tight tabular-nums leading-none">
                   {stats.totalMovies}
                 </p>
 
-                <p className="font-mono text-xs text-zinc-400 mt-2.5 tabular-nums">
-                  <span className="text-cyan-300 font-semibold">
+                <p className="font-mono text-xs text-zinc-300 mt-2.5 tabular-nums">
+                  <span className="text-[#F2CE6B] font-semibold">
                     {stats.totalHours}h
                   </span>{' '}
                   totales · Prom.{' '}
-                  <span className="text-zinc-200 font-semibold">
+                  <span className="text-white font-semibold">
                     {stats.globalAvg}/10
                   </span>
                 </p>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 text-cyan-300 shrink-0">
+              <div className="p-2.5 rounded-xl bg-[#D4AF37]/10 border border-[#D4AF37]/30 text-[#F2CE6B] shrink-0">
                 <Film className="w-5 h-5" />
               </div>
             </div>
 
             {stats.featuredPosters.length > 0 && (
-              <div className="mt-4 pt-3 border-t border-white/8 flex items-center gap-1.5">
+              <div className="relative mt-4 pt-3 border-t border-[#D4AF37]/15 flex items-center gap-1.5">
                 {stats.featuredPosters.map((url, idx) => (
                   <img
                     key={`${url}-${idx}`}
@@ -862,11 +874,11 @@ function TechnicalTelemetryComponent({
                     alt=""
                     loading="lazy"
                     decoding="async"
-                    className="w-7 h-10 rounded-sm object-cover border border-white/10 shrink-0"
+                    className="w-7 h-10 rounded-xs object-cover border border-white/15 shrink-0"
                   />
                 ))}
-                <span className="ml-auto font-mono text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">
-                  Archivo
+                <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.16em] text-[#D4AF37]/80 font-semibold">
+                  MASTER VAULT
                 </span>
               </div>
             )}
@@ -1108,67 +1120,71 @@ function TechnicalTelemetryComponent({
           </motion.div>
         </div>
 
-        {/* 5. PELÍCULAS DE ESTE AÑO (FUERA DE LOS 665 ROLLOS, CON PROMEDIO PROPIO) */}
+        {/* 5. PELÍCULAS 2027 (INDEPENDIENTE DE 2026 Y DE LOS 665 ROLLOS — ESTÉTICA CINEMA GOLD) */}
         <div className="group">
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.34, delay: 0.12 }}
-            whileHover={{ y: -2 }}
-            onClick={() => setYearModalOpen(true)}
-            className={`${TOP_CARD_SURFACE} cursor-pointer`}
+            transition={{ duration: 0.28, delay: 0.12 }}
+            whileHover={{ y: -3 }}
+            onClick={() => setCycle2027ModalOpen(true)}
+            className={`${CINEMA_2027_SURFACE} cursor-pointer`}
           >
-            <span className="pointer-events-none absolute top-2 left-2 w-2.5 h-2.5 border-t border-l border-white/20 group-hover:border-amber-400/60 transition-colors" />
-            <span className="pointer-events-none absolute top-2 right-2 w-2.5 h-2.5 border-t border-r border-white/20 group-hover:border-amber-400/60 transition-colors" />
-            <span className="pointer-events-none absolute bottom-2 left-2 w-2.5 h-2.5 border-b border-l border-white/20 group-hover:border-amber-400/60 transition-colors" />
-            <span className="pointer-events-none absolute bottom-2 right-2 w-2.5 h-2.5 border-b border-r border-white/20 group-hover:border-amber-400/60 transition-colors" />
+            {/* Resplandor cálido de sala de estreno */}
+            <div className="pointer-events-none absolute -bottom-16 -left-16 w-44 h-44 rounded-full bg-[#D4AF37]/12 blur-2xl group-hover:bg-[#F2CE6B]/20 transition-colors" />
 
-            <div className="flex items-start justify-between gap-2">
+            {/* Esquinas de encuadre cinematográfico */}
+            <span className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t border-l border-[#F2CE6B]/60" />
+            <span className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t border-r border-[#F2CE6B]/60" />
+            <span className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b border-l border-[#F2CE6B]/60" />
+            <span className="pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b border-r border-[#F2CE6B]/60" />
+
+            <div className="relative flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1.5">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-400 font-bold truncate">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
-                    Películas de este año
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-[#F2CE6B] font-bold truncate">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#F2CE6B] shadow-[0_0_8px_rgba(242,206,107,0.85)] shrink-0" />
+                    Películas 2027
                   </span>
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setYearModalOpen(true);
+                      setCycle2027ModalOpen(true);
                     }}
-                    className="inline-flex items-center gap-0.5 font-mono text-[10px] font-semibold text-amber-300 bg-white/[0.04] border border-white/10 px-2 py-0.5 rounded-md hover:border-amber-400/40 transition-colors shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-0.5 font-mono text-[10px] font-bold text-[#F2CE6B] bg-[#D4AF37]/15 border border-[#D4AF37]/40 px-2 py-0.5 rounded-md hover:bg-[#D4AF37]/25 transition-colors shrink-0 cursor-pointer"
                   >
                     <Plus className="w-3 h-3" /> Añadir
                   </button>
                 </div>
 
-                <p className="text-4xl font-bold text-white mt-2.5 tracking-tight tabular-nums leading-none">
-                  {yearStats.count}
+                <p className="text-[42px] font-bold text-white mt-2.5 tracking-tight tabular-nums leading-none">
+                  {cycle2027Stats.count}
                 </p>
 
-                <p className="font-mono text-xs text-zinc-400 mt-2.5 tabular-nums">
-                  Prom. año:{' '}
-                  <span className="text-amber-300 font-semibold">
-                    {yearStats.avgScore === '—'
+                <p className="font-mono text-xs text-zinc-200 mt-2.5 tabular-nums">
+                  Prom. 2027:{' '}
+                  <span className="text-[#F2CE6B] font-bold">
+                    {cycle2027Stats.avgScore === '—'
                       ? '—'
-                      : `${yearStats.avgScore}/10`}
+                      : `${cycle2027Stats.avgScore}/10`}
                   </span>
                 </p>
 
-                <p className="font-mono text-[11px] text-zinc-500 mt-1 truncate">
-                  {yearStats.items[0]?.movies?.title ||
-                    `Fuera de los ${stats.totalMovies} rollos`}
+                <p className="font-mono text-[11px] text-zinc-400 mt-1 truncate">
+                  {cycle2027Stats.items[0]?.movies?.title ||
+                    `Fuera de ${stats.totalMovies} rollos y 2026`}
                 </p>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 text-amber-300 shrink-0">
-                <CalendarCheck className="w-5 h-5" />
+              <div className="p-2.5 rounded-xl bg-[#D4AF37]/12 border border-[#D4AF37]/35 text-[#F2CE6B] shrink-0">
+                <ReelIcon className="w-5 h-5" />
               </div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-white/8 flex items-center justify-between font-mono text-[10px] text-zinc-500 tabular-nums">
-              <span>APARTE DE LA BÓVEDA</span>
-              <span className="text-zinc-300">Ver lista</span>
+            <div className="relative mt-4 pt-3 border-t border-[#D4AF37]/20 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.15em] text-[#E6C767]/80 tabular-nums">
+              <span>EDITION · 2027</span>
+              <span className="text-white font-semibold">Abrir rollo</span>
             </div>
           </motion.div>
         </div>
@@ -1661,34 +1677,34 @@ function TechnicalTelemetryComponent({
         </div>
       </div>
 
-      {/* MODAL PELÍCULAS DE ESTE AÑO (PROMEDIO Y LISTA INDEPENDIENTES) */}
-      {yearModalOpen && (
+      {/* MODAL PELÍCULAS 2027 (PROMEDIO Y LISTA INDEPENDIENTES) */}
+      {cycle2027ModalOpen && (
         <div
-          onClick={() => setYearModalOpen(false)}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setCycle2027ModalOpen(false)}
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[82vh] rounded-xl bg-[#090a0f] border border-white/15 shadow-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-2xl max-h-[82vh] rounded-2xl bg-[#0b0a0e] border border-[#D4AF37]/35 shadow-2xl flex flex-col overflow-hidden"
           >
-            <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#D4AF37]/20 bg-[#121015]">
               <div>
-                <p className="font-mono text-[10px] uppercase tracking-widest text-amber-300 font-semibold">
-                  REGISTRO INDEPENDIENTE · {currentYearLabel} · NO SUMA A LOS{' '}
-                  {stats.totalMovies} ROLLOS
+                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#F2CE6B] font-semibold">
+                  CICLO 2027 INDEPENDIENTE · FUERA DE LOS {stats.totalMovies}{' '}
+                  ROLLOS Y DE 2026
                 </p>
-                <h3 className="text-base font-bold text-white tracking-tight tabular-nums">
-                  Películas de este año ({yearStats.count}) · Promedio:{' '}
-                  <span className="text-amber-300">
-                    {yearStats.avgScore === '—'
+                <h3 className="text-base font-bold text-white tracking-tight tabular-nums mt-0.5">
+                  Películas 2027 ({cycle2027Stats.count}) · Promedio:{' '}
+                  <span className="text-[#F2CE6B]">
+                    {cycle2027Stats.avgScore === '—'
                       ? '—'
-                      : `${yearStats.avgScore}/10`}
+                      : `${cycle2027Stats.avgScore}/10`}
                   </span>
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setYearModalOpen(false)}
+                onClick={() => setCycle2027ModalOpen(false)}
                 className="p-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 hover:text-white transition cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -1696,16 +1712,16 @@ function TechnicalTelemetryComponent({
             </div>
 
             <form
-              onSubmit={handleCreateYearEntry}
-              className="p-5 border-b border-white/8 grid grid-cols-1 sm:grid-cols-12 gap-2.5"
+              onSubmit={handleCreate2027Entry}
+              className="p-5 border-b border-white/10 grid grid-cols-1 sm:grid-cols-12 gap-2.5"
             >
               <input
                 type="text"
                 required
-                value={yearTitle}
-                onChange={(e) => setYearTitle(e.target.value)}
-                placeholder="Título de la película vista este año..."
-                className="sm:col-span-6 rounded-lg bg-black/50 border border-white/10 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-amber-400/50"
+                value={movieTitle2027}
+                onChange={(e) => setMovieTitle2027(e.target.value)}
+                placeholder="Título de la película (2027)..."
+                className="sm:col-span-6 rounded-lg bg-black/60 border border-white/10 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#D4AF37]/60"
               />
               <input
                 type="number"
@@ -1713,40 +1729,42 @@ function TechnicalTelemetryComponent({
                 min="0"
                 max="10"
                 required
-                value={yearRating}
-                onChange={(e) => setYearRating(e.target.value)}
+                value={movieRating2027}
+                onChange={(e) => setMovieRating2027(e.target.value)}
                 placeholder="Nota 0-10"
-                className="sm:col-span-2 rounded-lg bg-black/50 border border-white/10 px-2.5 py-2 text-xs font-mono text-white tabular-nums focus:outline-none focus:border-amber-400/50"
+                className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2.5 py-2 text-xs font-mono text-white tabular-nums focus:outline-none focus:border-[#D4AF37]/60"
               />
               <select
-                value={yearFormat}
-                onChange={(e) => setYearFormat(e.target.value as WatchFormat)}
-                className="sm:col-span-2 rounded-lg bg-black/50 border border-white/10 px-2 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-amber-400/50"
+                value={movieFormat2027}
+                onChange={(e) =>
+                  setMovieFormat2027(e.target.value as WatchFormat)
+                }
+                className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-[#D4AF37]/60"
               >
-                <option value="Smart TV">Smart TV</option>
                 <option value="Cine">Cine</option>
+                <option value="Smart TV">Smart TV</option>
                 <option value="PC">PC</option>
                 <option value="Móvil">Móvil</option>
               </select>
               <button
                 type="submit"
-                disabled={isSavingYear}
-                className="sm:col-span-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 border border-amber-400/35 px-3 py-2 font-mono text-xs font-bold text-amber-300 transition cursor-pointer"
+                disabled={isSaving2027}
+                className="sm:col-span-2 rounded-lg bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 disabled:opacity-50 border border-[#D4AF37]/45 px-3 py-2 font-mono text-xs font-bold text-[#F2CE6B] transition cursor-pointer"
               >
-                {isSavingYear ? '...' : '+ Añadir'}
+                {isSaving2027 ? '...' : '+ Añadir'}
               </button>
             </form>
 
             <div className="p-5 overflow-y-auto space-y-2">
-              {yearStats.items.length === 0 ? (
+              {cycle2027Stats.items.length === 0 ? (
                 <p className="font-mono text-xs text-zinc-500 text-center py-6">
-                  Aún no has agregado películas en {currentYearLabel}.
+                  Aún no has registrado películas para el ciclo 2027.
                 </p>
               ) : (
-                yearStats.items.map((item) => (
+                cycle2027Stats.items.map((item) => (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.02] border border-white/8 px-3.5 py-2.5"
+                    className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.025] border border-[#D4AF37]/15 px-3.5 py-2.5"
                   >
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-white truncate">
@@ -1756,8 +1774,8 @@ function TechnicalTelemetryComponent({
                         {item.watched_at} · {item.format}
                       </p>
                     </div>
-                    <span className="font-mono text-xs font-bold text-amber-300 bg-white/[0.04] border border-white/10 px-2.5 py-1 rounded-md shrink-0 tabular-nums">
-                      {getYearEntryScore(item).toFixed(1)}
+                    <span className="font-mono text-xs font-bold text-[#F2CE6B] bg-[#D4AF37]/10 border border-[#D4AF37]/30 px-2.5 py-1 rounded-md shrink-0 tabular-nums">
+                      {getCycle2027Score(item).toFixed(1)}
                     </span>
                   </div>
                 ))

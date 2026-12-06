@@ -1,6 +1,6 @@
 export type WatchFormat = 'Cine' | 'Smart TV' | 'PC' | 'Móvil';
 
-export type ArchiveBucket = 'VAULT' | 'CURRENT_YEAR';
+export type ArchiveBucket = 'VAULT' | 'CYCLE_2027';
 
 export interface MovieRecord {
   id: string;
@@ -54,10 +54,10 @@ export interface YearMovieInput {
   runtime?: number | null;
 }
 
-export function isCurrentYearEntry(
+export function isCycle2027Entry(
   log: Pick<WatchLogEntry, 'archive_bucket'>
 ): boolean {
-  return log.archive_bucket === 'CURRENT_YEAR';
+  return log.archive_bucket === 'CYCLE_2027';
 }
 
 export function getTechnicalScore(
@@ -78,7 +78,7 @@ export function getTechnicalScore(
   );
 }
 
-export function getYearEntryScore(log: WatchLogEntry): number {
+export function getCycle2027Score(log: WatchLogEntry): number {
   if (typeof log.year_rating === 'number' && !Number.isNaN(log.year_rating)) {
     return Number(log.year_rating.toFixed(2));
   }
@@ -86,8 +86,8 @@ export function getYearEntryScore(log: WatchLogEntry): number {
 }
 
 export function getDisplayScore(log: WatchLogEntry): number {
-  if (isCurrentYearEntry(log)) {
-    return getYearEntryScore(log);
+  if (isCycle2027Entry(log)) {
+    return getCycle2027Score(log);
   }
 
   const tmdbScore = log.movies?.tmdb_vote_average;
