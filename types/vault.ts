@@ -52,6 +52,10 @@ export interface YearMovieInput {
   watchedAt?: string;
   format?: WatchFormat;
   runtime?: number | null;
+  posterUrl?: string | null;
+  tmdbId?: number;
+  releaseYear?: number | null;
+  director?: string | null;
 }
 
 export function isCycle2027Entry(

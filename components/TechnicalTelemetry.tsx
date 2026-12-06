@@ -213,6 +213,98 @@ function getInitials(name: string): string {
     .toUpperCase();
 }
 
+async function fetchTmdbMovieMeta(title: string): Promise<{
+  posterUrl: string | null;
+  runtime: number | null;
+  tmdbId: number;
+  releaseYear: number | null;
+  director: string | null;
+}> {
+  const apiKey = process.env.NEXT_PUBLIC_TMDB_API_KEY;
+  if (!apiKey) {
+    return {
+      posterUrl: null,
+      runtime: null,
+      tmdbId: 0,
+      releaseYear: null,
+      director: null,
+    };
+  }
+
+  try {
+    const searchRes = await fetch(
+      `https://api.themoviedb.org/3/search/movie?api_key=${encodeURIComponent(
+        apiKey
+      )}&query=${encodeURIComponent(title)}&language=es-ES`
+    );
+    if (!searchRes.ok) {
+      return {
+        posterUrl: null,
+        runtime: null,
+        tmdbId: 0,
+        releaseYear: null,
+        director: null,
+      };
+    }
+
+    const searchData = await searchRes.json();
+    const firstMatch = Array.isArray(searchData?.results)
+      ? searchData.results[0]
+      : null;
+
+    if (!firstMatch?.id) {
+      return {
+        posterUrl: null,
+        runtime: null,
+        tmdbId: 0,
+        releaseYear: null,
+        director: null,
+      };
+    }
+
+    const detailRes = await fetch(
+      `https://api.themoviedb.org/3/movie/${firstMatch.id}?api_key=${encodeURIComponent(
+        apiKey
+      )}&append_to_response=credits&language=es-ES`
+    );
+
+    const detailData = detailRes.ok ? await detailRes.json() : firstMatch;
+    const posterPath =
+      detailData?.poster_path || firstMatch?.poster_path || null;
+    const crewList = Array.isArray(detailData?.credits?.crew)
+      ? detailData.credits.crew
+      : [];
+    const directorObj = crewList.find(
+      (person: { job?: string; name?: string }) => person.job === 'Director'
+    );
+    const yearStr =
+      typeof (detailData?.release_date || firstMatch?.release_date) === 'string'
+        ? (detailData?.release_date || firstMatch?.release_date).slice(0, 4)
+        : '';
+
+    return {
+      posterUrl: posterPath
+        ? `https://image.tmdb.org/t/p/w342${posterPath}`
+        : null,
+      runtime:
+        typeof detailData?.runtime === 'number' && detailData.runtime > 0
+          ? detailData.runtime
+          : null,
+      tmdbId: Number(firstMatch.id) || 0,
+      releaseYear: yearStr ? Number(yearStr) || null : null,
+      director: directorObj?.name || null,
+    };
+  } catch {
+    return {
+      posterUrl: null,
+      runtime: null,
+      tmdbId: 0,
+      releaseYear: null,
+      director: null,
+    };
+  }
+}
+
 function buildCycle2027Entry(
   input: YearMovieInput,
   index: number
@@ -223,6 +315,10 @@ function buildCycle2027Entry(
     Math.min(10, Math.max(0, Number(input.rating) || 0)).toFixed(1)
   );
   const cleanTitle = input.title.trim();
+  const resolvedRuntime =
+    typeof input.runtime === 'number' && input.runtime > 0
+      ? Math.round(input.runtime)
+      : 120;
 
   return {
     id: `c2027-${Date.now()}-${index}`,
@@ -243,13 +339,13 @@ function buildCycle2027Entry(
     scene_notes: [],
     movies: {
       id: `c2027-movie-${Date.now()}-${index}`,
-      tmdb_id: 0,
+      tmdb_id: input.tmdbId ?? 0,
       title: cleanTitle,
-      release_year: 2027,
-      director: null,
+      release_year: input.releaseYear ?? 2027,
+      director: input.director ?? null,
       cinematographer: null,
-      poster_url: null,
-      runtime: input.runtime ?? null,
+      poster_url: input.posterUrl ?? null,
+      runtime: resolvedRuntime,
       overview: null,
       tmdb_vote_average: null,
       genres: [],
@@ -297,7 +393,6 @@ const PANEL_SURFACE =
 const TOP_CARD_SURFACE =
   'relative h-full overflow-hidden rounded-xl bg-[#090a0f] border border-white/10 border-t-white/15 group-hover:border-white/25 p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_28px_rgba(0,0,0,0.6)] transition-colors flex flex-col justify-between';
 
-// Estética cinematográfica premium exclusiva para Bóveda Activa y Películas 2027
 const CINEMA_VAULT_SURFACE =
   'relative h-full overflow-hidden rounded-2xl bg-gradient-to-b from-[#151418] via-[#0c0c10] to-[#08080a] border border-[#D4AF37]/30 group-hover:border-[#D4AF37]/65 p-5 shadow-[inset_0_1px_0_rgba(212,175,55,0.18),0_18px_42px_rgba(0,0,0,0.75)] transition-all flex flex-col justify-between';
 
@@ -319,6 +414,7 @@ function TechnicalTelemetryComponent({
     []
   );
   const [movieTitle2027, setMovieTitle2027] = useState('');
+  const [movieRuntime2027, setMovieRuntime2027] = useState('');
   const [movieRating2027, setMovieRating2027] = useState('8.0');
   const [movieFormat2027, setMovieFormat2027] = useState<WatchFormat>('Cine');
   const [isSaving2027, setIsSaving2027] = useState(false);
@@ -329,7 +425,7 @@ function TechnicalTelemetryComponent({
     [logs]
   );
 
-  // Películas del ciclo 2027: completamente independientes de la bóveda histórica
+  // Películas del ciclo 2027: aisladas de la bóveda histórica y de 2026
   const cycle2027Logs = useMemo(() => {
     const external2027 = logs.filter((entry) => isCycle2027Entry(entry));
     const existingIds = new Set(external2027.map((item) => item.id));
@@ -340,24 +436,34 @@ function TechnicalTelemetryComponent({
     return merged.sort((a, b) => b.created_at.localeCompare(a.created_at));
   }, [logs, local2027Entries]);
 
+  // Promedio en minutos y total de horas exclusivos del ciclo 2027
   const cycle2027Stats = useMemo(() => {
     const count = cycle2027Logs.length;
     if (count === 0) {
       return {
         count: 0,
-        avgScore: '—',
+        totalMinutes: 0,
+        totalHours: '0.0',
+        avgMinutes: 0,
         items: [] as WatchLogEntry[],
       };
     }
 
-    const totalScore = cycle2027Logs.reduce(
-      (acc, entry) => acc + getCycle2027Score(entry),
+    const withRuntime = cycle2027Logs.filter(
+      (item) => typeof item.movies?.runtime === 'number' && item.movies.runtime > 0
+    );
+    const totalMinutes = withRuntime.reduce(
+      (acc, item) => acc + (item.movies.runtime as number),
       0
     );
+    const avgMinutes =
+      withRuntime.length > 0 ? Math.round(totalMinutes / withRuntime.length) : 0;
 
     return {
       count,
-      avgScore: (totalScore / count).toFixed(2),
+      totalMinutes,
+      totalHours: (totalMinutes / 60).toFixed(1),
+      avgMinutes,
       items: cycle2027Logs,
     };
   }, [cycle2027Logs]);
@@ -759,15 +865,27 @@ function TechnicalTelemetryComponent({
     const parsedRating = Number(movieRating2027);
     if (!cleanTitle || Number.isNaN(parsedRating)) return;
 
-    const payload: YearMovieInput = {
-      title: cleanTitle,
-      rating: Math.min(10, Math.max(0, parsedRating)),
-      watchedAt: `2027-${new Date().toISOString().slice(5, 10)}`,
-      format: movieFormat2027,
-    };
-
     setIsSaving2027(true);
     try {
+      const meta = await fetchTmdbMovieMeta(cleanTitle);
+      const manualRuntime = Number(movieRuntime2027);
+      const resolvedRuntime =
+        !Number.isNaN(manualRuntime) && manualRuntime > 0
+          ? Math.round(manualRuntime)
+          : meta.runtime ?? 120;
+
+      const payload: YearMovieInput = {
+        title: cleanTitle,
+        rating: Math.min(10, Math.max(0, parsedRating)),
+        watchedAt: `2027-${new Date().toISOString().slice(5, 10)}`,
+        format: movieFormat2027,
+        runtime: resolvedRuntime,
+        posterUrl: meta.posterUrl,
+        tmdbId: meta.tmdbId,
+        releaseYear: meta.releaseYear ?? 2027,
+        director: meta.director,
+      };
+
       if (onAddYearMovie) {
         await onAddYearMovie(payload);
       } else {
@@ -776,7 +894,9 @@ function TechnicalTelemetryComponent({
           ...prev,
         ]);
       }
+
       setMovieTitle2027('');
+      setMovieRuntime2027('');
       setMovieRating2027('8.0');
     } finally {
       setIsSaving2027(false);
@@ -824,10 +944,8 @@ function TechnicalTelemetryComponent({
             onClick={onOpenVault}
             className={`${CINEMA_VAULT_SURFACE} cursor-pointer`}
           >
-            {/* Halo dorado sutil de sala de proyección */}
             <div className="pointer-events-none absolute -top-16 -right-16 w-40 h-40 rounded-full bg-[#D4AF37]/10 blur-2xl group-hover:bg-[#D4AF37]/18 transition-colors" />
 
-            {/* Guías de encuadre / viewfinder */}
             <span className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t border-l border-[#D4AF37]/50" />
             <span className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t border-r border-[#D4AF37]/50" />
             <span className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b border-l border-[#D4AF37]/50" />
@@ -1120,7 +1238,7 @@ function TechnicalTelemetryComponent({
           </motion.div>
         </div>
 
-        {/* 5. PELÍCULAS 2027 (INDEPENDIENTE DE 2026 Y DE LOS 665 ROLLOS — ESTÉTICA CINEMA GOLD) */}
+        {/* 5. PELÍCULAS 2027 (PROMEDIO EN MINUTOS + HORAS TOTALES FUERA DE LOS 665 ROLLOS) */}
         <div className="group">
           <motion.div
             initial={{ opacity: 0, y: 12 }}
@@ -1130,10 +1248,8 @@ function TechnicalTelemetryComponent({
             onClick={() => setCycle2027ModalOpen(true)}
             className={`${CINEMA_2027_SURFACE} cursor-pointer`}
           >
-            {/* Resplandor cálido de sala de estreno */}
             <div className="pointer-events-none absolute -bottom-16 -left-16 w-44 h-44 rounded-full bg-[#D4AF37]/12 blur-2xl group-hover:bg-[#F2CE6B]/20 transition-colors" />
 
-            {/* Esquinas de encuadre cinematográfico */}
             <span className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t border-l border-[#F2CE6B]/60" />
             <span className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t border-r border-[#F2CE6B]/60" />
             <span className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b border-l border-[#F2CE6B]/60" />
@@ -1163,17 +1279,20 @@ function TechnicalTelemetryComponent({
                 </p>
 
                 <p className="font-mono text-xs text-zinc-200 mt-2.5 tabular-nums">
-                  Prom. 2027:{' '}
+                  Prom. dur.:{' '}
                   <span className="text-[#F2CE6B] font-bold">
-                    {cycle2027Stats.avgScore === '—'
-                      ? '—'
-                      : `${cycle2027Stats.avgScore}/10`}
+                    {cycle2027Stats.avgMinutes > 0
+                      ? `${cycle2027Stats.avgMinutes} min`
+                      : '—'}
                   </span>
                 </p>
 
-                <p className="font-mono text-[11px] text-zinc-400 mt-1 truncate">
-                  {cycle2027Stats.items[0]?.movies?.title ||
-                    `Fuera de ${stats.totalMovies} rollos y 2026`}
+                <p className="font-mono text-[11px] text-zinc-400 mt-1 tabular-nums">
+                  Total:{' '}
+                  <span className="text-zinc-200 font-semibold">
+                    {cycle2027Stats.totalHours}h
+                  </span>{' '}
+                  ({cycle2027Stats.totalMinutes} min)
                 </p>
               </div>
 
@@ -1183,7 +1302,7 @@ function TechnicalTelemetryComponent({
             </div>
 
             <div className="relative mt-4 pt-3 border-t border-[#D4AF37]/20 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.15em] text-[#E6C767]/80 tabular-nums">
-              <span>EDITION · 2027</span>
+              <span>FUERA DE {stats.totalMovies} ROLLOS</span>
               <span className="text-white font-semibold">Abrir rollo</span>
             </div>
           </motion.div>
@@ -1498,7 +1617,6 @@ function TechnicalTelemetryComponent({
 
         {/* Columna Derecha: Géneros + Geografía + Décadas Interactivas */}
         <div className={`${PANEL_SURFACE} lg:col-span-4 p-5 space-y-5`}>
-          {/* Géneros */}
           <div>
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-bold text-sm text-white tracking-tight flex items-center gap-2">
@@ -1533,7 +1651,6 @@ function TechnicalTelemetryComponent({
             </div>
           </div>
 
-          {/* Geografía de Países */}
           <div className="pt-4 border-t border-white/8 space-y-2.5">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-sm text-white tracking-tight flex items-center gap-2">
@@ -1608,7 +1725,6 @@ function TechnicalTelemetryComponent({
             )}
           </div>
 
-          {/* Décadas interactivas + Ritmo de registro */}
           <div className="pt-4 border-t border-white/8 space-y-4">
             <div>
               <div className="flex items-center justify-between mb-2.5">
@@ -1677,7 +1793,7 @@ function TechnicalTelemetryComponent({
         </div>
       </div>
 
-      {/* MODAL PELÍCULAS 2027 (PROMEDIO Y LISTA INDEPENDIENTES) */}
+      {/* MODAL PELÍCULAS 2027 (PROMEDIO EN MINUTOS + TOTAL DE HORAS + PÓSTER) */}
       {cycle2027ModalOpen && (
         <div
           onClick={() => setCycle2027ModalOpen(false)}
@@ -1690,15 +1806,19 @@ function TechnicalTelemetryComponent({
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#D4AF37]/20 bg-[#121015]">
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#F2CE6B] font-semibold">
-                  CICLO 2027 INDEPENDIENTE · FUERA DE LOS {stats.totalMovies}{' '}
-                  ROLLOS Y DE 2026
+                  CICLO 2027 · FUERA DEL HISTÓRICO DE {stats.totalMovies}{' '}
+                  ROLLOS
                 </p>
                 <h3 className="text-base font-bold text-white tracking-tight tabular-nums mt-0.5">
                   Películas 2027 ({cycle2027Stats.count}) · Promedio:{' '}
                   <span className="text-[#F2CE6B]">
-                    {cycle2027Stats.avgScore === '—'
-                      ? '—'
-                      : `${cycle2027Stats.avgScore}/10`}
+                    {cycle2027Stats.avgMinutes > 0
+                      ? `${cycle2027Stats.avgMinutes} min`
+                      : '—'}
+                  </span>{' '}
+                  · Total:{' '}
+                  <span className="text-[#F2CE6B]">
+                    {cycle2027Stats.totalHours}h
                   </span>
                 </h3>
               </div>
@@ -1721,7 +1841,16 @@ function TechnicalTelemetryComponent({
                 value={movieTitle2027}
                 onChange={(e) => setMovieTitle2027(e.target.value)}
                 placeholder="Título de la película (2027)..."
-                className="sm:col-span-6 rounded-lg bg-black/60 border border-white/10 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#D4AF37]/60"
+                className="sm:col-span-5 rounded-lg bg-black/60 border border-white/10 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#D4AF37]/60"
+              />
+              <input
+                type="number"
+                min="1"
+                max="999"
+                value={movieRuntime2027}
+                onChange={(e) => setMovieRuntime2027(e.target.value)}
+                placeholder="Min (auto)"
+                className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2.5 py-2 text-xs font-mono text-white placeholder:text-zinc-500 tabular-nums focus:outline-none focus:border-[#D4AF37]/60"
               />
               <input
                 type="number"
@@ -1732,53 +1861,75 @@ function TechnicalTelemetryComponent({
                 value={movieRating2027}
                 onChange={(e) => setMovieRating2027(e.target.value)}
                 placeholder="Nota 0-10"
-                className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2.5 py-2 text-xs font-mono text-white tabular-nums focus:outline-none focus:border-[#D4AF37]/60"
+                className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2 py-2 text-xs font-mono text-white tabular-nums focus:outline-none focus:border-[#D4AF37]/60"
               />
               <select
                 value={movieFormat2027}
                 onChange={(e) =>
                   setMovieFormat2027(e.target.value as WatchFormat)
                 }
-                className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-[#D4AF37]/60"
+                className="sm:col-span-1.5 rounded-lg bg-black/60 border border-white/10 px-1.5 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-[#D4AF37]/60"
               >
                 <option value="Cine">Cine</option>
-                <option value="Smart TV">Smart TV</option>
+                <option value="Smart TV">TV</option>
                 <option value="PC">PC</option>
                 <option value="Móvil">Móvil</option>
               </select>
               <button
                 type="submit"
                 disabled={isSaving2027}
-                className="sm:col-span-2 rounded-lg bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 disabled:opacity-50 border border-[#D4AF37]/45 px-3 py-2 font-mono text-xs font-bold text-[#F2CE6B] transition cursor-pointer"
+                className="sm:col-span-1.5 rounded-lg bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 disabled:opacity-50 border border-[#D4AF37]/45 px-2.5 py-2 font-mono text-xs font-bold text-[#F2CE6B] transition cursor-pointer"
               >
-                {isSaving2027 ? '...' : '+ Añadir'}
+                {isSaving2027 ? '...' : '+'}
               </button>
             </form>
 
-            <div className="p-5 overflow-y-auto space-y-2">
+            <div className="p-5 overflow-y-auto space-y-2.5">
               {cycle2027Stats.items.length === 0 ? (
                 <p className="font-mono text-xs text-zinc-500 text-center py-6">
                   Aún no has registrado películas para el ciclo 2027.
                 </p>
               ) : (
-                cycle2027Stats.items.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.025] border border-[#D4AF37]/15 px-3.5 py-2.5"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-white truncate">
-                        {item.movies?.title}
-                      </p>
-                      <p className="font-mono text-[10px] text-zinc-400 mt-0.5 tabular-nums">
-                        {item.watched_at} · {item.format}
-                      </p>
+                cycle2027Stats.items.map((item) => {
+                  const mins = item.movies?.runtime ?? 0;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.025] border border-[#D4AF37]/15 p-2.5"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        {item.movies?.poster_url ? (
+                          <img
+                            src={item.movies.poster_url}
+                            alt={item.movies.title}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-10 h-14 rounded object-cover border border-white/15 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-14 rounded bg-zinc-900 border border-white/10 flex items-center justify-center font-mono text-[9px] text-zinc-500 shrink-0">
+                            SIN IMG
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-white truncate">
+                            {item.movies?.title}
+                          </p>
+                          <p className="font-mono text-[10px] text-zinc-400 mt-0.5 tabular-nums">
+                            {item.watched_at} · {item.format} ·{' '}
+                            <span className="text-[#F2CE6B] font-semibold">
+                              {mins > 0 ? `${mins} min` : '—'}
+                            </span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className="font-mono text-xs font-bold text-[#F2CE6B] bg-[#D4AF37]/10 border border-[#D4AF37]/30 px-2.5 py-1 rounded-md shrink-0 tabular-nums">
+                        {getCycle2027Score(item).toFixed(1)}
+                      </span>
                     </div>
-                    <span className="font-mono text-xs font-bold text-[#F2CE6B] bg-[#D4AF37]/10 border border-[#D4AF37]/30 px-2.5 py-1 rounded-md shrink-0 tabular-nums">
-                      {getCycle2027Score(item).toFixed(1)}
-                    </span>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
