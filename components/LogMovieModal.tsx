@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { cinemaAudio } from '@/lib/cinemaAudio';
 import { WatchFormat, WatchLogEntry } from '@/types/vault';
@@ -14,11 +14,14 @@ import {
   CheckCircle2,
   Camera,
   Pencil,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface LogMovieModalProps {
   open: boolean;
   editingLog?: WatchLogEntry | null;
+  existingTmdbIds?: number[];
+  existingMovieKeys?: string[];
   onClose: () => void;
   onSaved: () => void;
 }
@@ -43,9 +46,16 @@ interface SelectedMovieDetails {
   cast_members: string[];
 }
 
+function normalizeTitleKey(title?: string | null, year?: number | null): string {
+  const cleanTitle = (title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return `${cleanTitle}::${year ?? ''}`;
+}
+
 export default function LogMovieModal({
   open,
   editingLog = null,
+  existingTmdbIds = [],
+  existingMovieKeys = [],
   onClose,
   onSaved,
 }: LogMovieModalProps) {
@@ -111,6 +121,15 @@ export default function LogMovieModal({
     }
   }, [editingLog, open]);
 
+  const isDuplicateSelection = useMemo(() => {
+    if (isEditing || !selectedMovie) return false;
+    const byTmdb = existingTmdbIds.includes(selectedMovie.tmdb_id);
+    const byTitleYear = existingMovieKeys.includes(
+      normalizeTitleKey(selectedMovie.title, selectedMovie.release_year)
+    );
+    return byTmdb || byTitleYear;
+  }, [isEditing, selectedMovie, existingTmdbIds, existingMovieKeys]);
+
   if (!open) return null;
 
   const handleSearch = async (e: React.FormEvent) => {
@@ -135,9 +154,19 @@ export default function LogMovieModal({
     setError(null);
     try {
       const res = await fetch(`/api/tmdb?id=${tmdbId}`);
-      const data = await res.json();
+      const data: SelectedMovieDetails = await res.json();
       setSelectedMovie(data);
       setResults([]);
+
+      const existsInVault =
+        existingTmdbIds.includes(data.tmdb_id) ||
+        existingMovieKeys.includes(normalizeTitleKey(data.title, data.release_year));
+
+      if (existsInVault) {
+        setError(
+          `"${data.title}" ya está registrada en la Bóveda Activa. No se puede añadir por duplicado; edítala desde el catálogo si quieres cambiar su nota.`
+        );
+      }
     } catch {
       setError('Error cargando ficha técnica de TMDB');
     } finally {
@@ -148,6 +177,13 @@ export default function LogMovieModal({
   const handleSaveLog = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isEditing && !selectedMovie) return;
+
+    if (!isEditing && selectedMovie && isDuplicateSelection) {
+      setError(
+        `"${selectedMovie.title}" ya está registrada en la Bóveda Activa. Edítala desde el catálogo en lugar de crear un duplicado.`
+      );
+      return;
+    }
 
     setSaving(true);
     setError(null);
@@ -197,6 +233,21 @@ export default function LogMovieModal({
           }
         }
       } else if (selectedMovie) {
+        const { data: existingLogForMovie } = await supabase
+          .from('watch_logs')
+          .select('id, movies!inner(tmdb_id)')
+          .eq('user_id', user.id)
+          .eq('movies.tmdb_id', selectedMovie.tmdb_id)
+          .maybeSingle();
+
+        if (existingLogForMovie?.id) {
+          setError(
+            `"${selectedMovie.title}" ya está registrada en tu Bóveda Activa.`
+          );
+          setSaving(false);
+          return;
+        }
+
         const { data: movieRow, error: movieErr } = await supabase
           .from('movies')
           .upsert(
@@ -332,32 +383,42 @@ export default function LogMovieModal({
 
               {results.length > 0 && (
                 <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {results.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleSelectResult(item.id)}
-                      className="flex items-center gap-3 p-2 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 hover:border-amber-400/50 text-left transition cursor-pointer"
-                    >
-                      {item.poster_path ? (
-                        <img
-                          src={`https://image.tmdb.org/t/p/w92${item.poster_path}`}
-                          alt={item.title}
-                          className="w-9 h-13 rounded-lg object-cover shrink-0"
-                        />
-                      ) : (
-                        <div className="w-9 h-13 rounded-lg bg-zinc-800 shrink-0" />
-                      )}
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-white truncate">
-                          {item.title}
-                        </p>
-                        <p className="font-mono text-[10px] text-zinc-400">
-                          {item.release_date?.slice(0, 4) || 'S/F'}
-                        </p>
-                      </div>
-                    </button>
-                  ))}
+                  {results.map((item) => {
+                    const alreadyInVault = existingTmdbIds.includes(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => handleSelectResult(item.id)}
+                        className="flex items-center gap-3 p-2 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 hover:border-amber-400/50 text-left transition cursor-pointer"
+                      >
+                        {item.poster_path ? (
+                          <img
+                            src={`https://image.tmdb.org/t/p/w92${item.poster_path}`}
+                            alt={item.title}
+                            className="w-9 h-13 rounded-lg object-cover shrink-0"
+                          />
+                        ) : (
+                          <div className="w-9 h-13 rounded-lg bg-zinc-800 shrink-0" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-white truncate">
+                            {item.title}
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[10px] text-zinc-400">
+                              {item.release_date?.slice(0, 4) || 'S/F'}
+                            </span>
+                            {alreadyInVault && (
+                              <span className="font-mono text-[9px] px-1.5 py-0.2 rounded bg-amber-400/15 border border-amber-400/40 text-amber-300">
+                                EN BÓVEDA
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
@@ -440,6 +501,15 @@ export default function LogMovieModal({
                     </div>
                   </div>
                 )
+              )}
+
+              {isDuplicateSelection && (
+                <div className="rounded-xl bg-amber-500/15 border border-amber-400/50 p-3 font-mono text-xs text-amber-200 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>
+                    Esta película ya está en la Bóveda Activa. No se permite añadir duplicados.
+                  </span>
+                </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -622,11 +692,13 @@ export default function LogMovieModal({
 
               <button
                 type="submit"
-                disabled={saving}
-                className="w-full py-3.5 rounded-2xl bg-linear-to-r from-amber-400 via-orange-500 to-rose-500 text-zinc-950 font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(245,158,11,0.4)] hover:brightness-110 transition cursor-pointer disabled:opacity-50"
+                disabled={saving || isDuplicateSelection}
+                className="w-full py-3.5 rounded-2xl bg-linear-to-r from-amber-400 via-orange-500 to-rose-500 text-zinc-950 font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 shadow-[0_0_30px_rgba(245,158,11,0.4)] hover:brightness-110 transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
-                {saving
+                {isDuplicateSelection
+                  ? 'YA REGISTRADA EN BÓVEDA'
+                  : saving
                   ? isEditing
                     ? 'ACTUALIZANDO EN SUPABASE...'
                     : 'ARCHIVANDO EN SUPABASE...'

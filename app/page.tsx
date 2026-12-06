@@ -53,6 +53,11 @@ function hydrateCycle2027Log(entry: WatchLogEntry): WatchLogEntry {
   };
 }
 
+function normalizeTitleKey(title?: string | null, year?: number | null): string {
+  const cleanTitle = (title || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return `${cleanTitle}::${year ?? ''}`;
+}
+
 export default function DashboardPage() {
   const [logs, setLogs] = useState<WatchLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,6 +67,7 @@ export default function DashboardPage() {
   const [activeTab, setActiveTab] = useState<'telemetry' | 'vault'>('telemetry');
   const [timecode, setTimecode] = useState('01:00:00:00');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [duplicateNotice, setDuplicateNotice] = useState<string | null>(null);
 
   const router = useRouter();
   const supabase = createClient();
@@ -109,6 +115,38 @@ export default function DashboardPage() {
   useEffect(() => {
     fetchLogs();
   }, [fetchLogs]);
+
+  const vaultLogs = useMemo(
+    () => logs.filter((item) => !isCycle2027Record(item)),
+    [logs]
+  );
+
+  const existingTmdbIds = useMemo(
+    () =>
+      vaultLogs
+        .map((l) => l.movies?.tmdb_id)
+        .filter((id): id is number => typeof id === 'number'),
+    [vaultLogs]
+  );
+
+  const existingMovieKeys = useMemo(
+    () =>
+      vaultLogs.map((l) =>
+        normalizeTitleKey(l.movies?.title, l.movies?.release_year)
+      ),
+    [vaultLogs]
+  );
+
+  const isMovieAlreadyInVault = useCallback(
+    (tmdbId?: number | null, title?: string | null, year?: number | null) => {
+      if (typeof tmdbId === 'number' && existingTmdbIds.includes(tmdbId)) {
+        return true;
+      }
+      const key = normalizeTitleKey(title, year);
+      return Boolean(title?.trim()) && existingMovieKeys.includes(key);
+    },
+    [existingTmdbIds, existingMovieKeys]
+  );
 
   const handleAddYearMovie = useCallback(
     async (input: YearMovieInput) => {
@@ -255,11 +293,6 @@ export default function DashboardPage() {
     setActiveTab(tab);
   };
 
-  const vaultLogs = useMemo(
-    () => logs.filter((item) => !isCycle2027Record(item)),
-    [logs]
-  );
-
   const selectedLog = useMemo(
     () => vaultLogs.find((item) => item.id === selectedId) || null,
     [vaultLogs, selectedId]
@@ -267,22 +300,16 @@ export default function DashboardPage() {
 
   const recentLogs = useMemo(() => vaultLogs.slice(0, 4), [vaultLogs]);
 
-  const existingTmdbIds = useMemo(
-    () =>
-      vaultLogs
-        .map((l) => l.movies?.tmdb_id)
-        .filter((id): id is number => typeof id === 'number'),
-    [vaultLogs]
-  );
-
   const openRegisterModal = () => {
     cinemaAudio.playSprocketTick();
+    setDuplicateNotice(null);
     setEditingLog(null);
     setModalOpen(true);
   };
 
   const openEditModal = (log: WatchLogEntry) => {
     cinemaAudio.playSprocketTick();
+    setDuplicateNotice(null);
     setEditingLog(log);
     setModalOpen(true);
   };
@@ -428,6 +455,19 @@ export default function DashboardPage() {
 
       {/* Contenido Dinámico según Pestaña */}
       <main className="relative z-10 max-w-[1560px] mx-auto px-4 sm:px-8 py-8">
+        {duplicateNotice && (
+          <div className="mb-6 rounded-xl bg-amber-500/15 border border-amber-400/40 px-4 py-3 font-mono text-xs text-amber-200 flex items-center justify-between gap-4">
+            <span>{duplicateNotice}</span>
+            <button
+              type="button"
+              onClick={() => setDuplicateNotice(null)}
+              className="text-amber-300 hover:text-white underline cursor-pointer shrink-0"
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
+
         {loading ? (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             {Array.from({ length: 4 }).map((_, idx) => (
@@ -664,8 +704,13 @@ export default function DashboardPage() {
       <LogMovieModal
         open={modalOpen}
         editingLog={editingLog}
+        existingTmdbIds={existingTmdbIds}
+        existingMovieKeys={existingMovieKeys}
         onClose={closeModal}
-        onSaved={fetchLogs}
+        onSaved={() => {
+          setDuplicateNotice(null);
+          fetchLogs();
+        }}
       />
     </div>
   );
