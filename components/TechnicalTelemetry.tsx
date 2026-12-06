@@ -1,8 +1,15 @@
 'use client';
 
-import { memo, useMemo, useState } from 'react';
+import { FormEvent, memo, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
-import { WatchLogEntry, getDisplayScore } from '@/types/vault';
+import {
+  WatchFormat,
+  WatchLogEntry,
+  YearMovieInput,
+  getDisplayScore,
+  getYearEntryScore,
+  isCurrentYearEntry,
+} from '@/types/vault';
 import {
   Film,
   Award,
@@ -19,12 +26,15 @@ import {
   Globe2,
   Hourglass,
   Sparkles,
+  CalendarCheck,
+  Plus,
 } from 'lucide-react';
 
 interface TechnicalTelemetryProps {
   logs: WatchLogEntry[];
   selectedLog: WatchLogEntry | null;
   onOpenVault?: () => void;
+  onAddYearMovie?: (input: YearMovieInput) => Promise<void> | void;
 }
 
 interface ArchiveModalState {
@@ -203,6 +213,51 @@ function getInitials(name: string): string {
     .toUpperCase();
 }
 
+function buildLocalYearEntry(
+  input: YearMovieInput,
+  index: number
+): WatchLogEntry {
+  const nowIso = new Date().toISOString();
+  const watchedDate = input.watchedAt || nowIso.slice(0, 10);
+  const clampedRating = Number(
+    Math.min(10, Math.max(0, Number(input.rating) || 0)).toFixed(1)
+  );
+  const cleanTitle = input.title.trim();
+
+  return {
+    id: `year-${Date.now()}-${index}`,
+    user_id: 'local-year-bucket',
+    movie_id: `year-movie-${Date.now()}-${index}`,
+    watched_at: watchedDate,
+    format: input.format || 'Smart TV',
+    rewatch: false,
+    cinematography: clampedRating,
+    screenplay: clampedRating,
+    sound: clampedRating,
+    direction: clampedRating,
+    pacing: clampedRating,
+    personal_note: null,
+    created_at: nowIso,
+    archive_bucket: 'CURRENT_YEAR',
+    year_rating: clampedRating,
+    scene_notes: [],
+    movies: {
+      id: `year-movie-${Date.now()}-${index}`,
+      tmdb_id: 0,
+      title: cleanTitle,
+      release_year: new Date().getFullYear(),
+      director: null,
+      cinematographer: null,
+      poster_url: null,
+      runtime: input.runtime ?? null,
+      overview: null,
+      tmdb_vote_average: null,
+      genres: [],
+      cast_members: [],
+    },
+  };
+}
+
 const AXIS_CONFIG = [
   {
     key: 'cinematography' as const,
@@ -245,18 +300,65 @@ const TOP_CARD_SURFACE =
 function TechnicalTelemetryComponent({
   logs,
   onOpenVault,
+  onAddYearMovie,
 }: TechnicalTelemetryProps) {
   const [archiveModal, setArchiveModal] = useState<ArchiveModalState | null>(
     null
   );
   const [castFilter, setCastFilter] = useState<CastFilter>('ALL');
 
+  const [yearModalOpen, setYearModalOpen] = useState(false);
+  const [localYearEntries, setLocalYearEntries] = useState<WatchLogEntry[]>([]);
+  const [yearTitle, setYearTitle] = useState('');
+  const [yearRating, setYearRating] = useState('7.5');
+  const [yearFormat, setYearFormat] = useState<WatchFormat>('Smart TV');
+  const [isSavingYear, setIsSavingYear] = useState(false);
+
+  // Historial principal de la bóveda (excluye por completo las películas del año)
+  const vaultLogs = useMemo(
+    () => logs.filter((entry) => !isCurrentYearEntry(entry)),
+    [logs]
+  );
+
+  // Películas vistas este año (separadas del historial de 665 rollos)
+  const yearLogs = useMemo(() => {
+    const externalYear = logs.filter((entry) => isCurrentYearEntry(entry));
+    const existingIds = new Set(externalYear.map((item) => item.id));
+    const merged = [
+      ...externalYear,
+      ...localYearEntries.filter((item) => !existingIds.has(item.id)),
+    ];
+    return merged.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }, [logs, localYearEntries]);
+
+  const yearStats = useMemo(() => {
+    const count = yearLogs.length;
+    if (count === 0) {
+      return {
+        count: 0,
+        avgScore: '—',
+        items: [] as WatchLogEntry[],
+      };
+    }
+
+    const totalScore = yearLogs.reduce(
+      (acc, entry) => acc + getYearEntryScore(entry),
+      0
+    );
+
+    return {
+      count,
+      avgScore: (totalScore / count).toFixed(2),
+      items: yearLogs,
+    };
+  }, [yearLogs]);
+
   const stats = useMemo(() => {
-    if (logs.length === 0) return null;
+    if (vaultLogs.length === 0) return null;
 
-    const n = logs.length;
+    const n = vaultLogs.length;
 
-    const moviesWithRuntime: MovieWithRuntime[] = logs
+    const moviesWithRuntime: MovieWithRuntime[] = vaultLogs
       .filter(
         (item): item is MovieWithRuntime =>
           typeof item.movies?.runtime === 'number' && item.movies.runtime > 0
@@ -298,7 +400,7 @@ function TechnicalTelemetryComponent({
 
     const currentYear = String(new Date().getFullYear());
     let thisYearCount = 0;
-    const latestMonth = logs[0]?.watched_at?.slice(0, 7) || '';
+    const latestMonth = vaultLogs[0]?.watched_at?.slice(0, 7) || '';
     let thisMonthCount = 0;
 
     const directorMap = new Map<
@@ -345,7 +447,7 @@ function TechnicalTelemetryComponent({
     const decadeMap = new Map<string, number>();
     const releaseYearMap = new Map<number, number>();
 
-    logs.forEach((log) => {
+    vaultLogs.forEach((log) => {
       avgAxes.cinematography += log.cinematography;
       avgAxes.screenplay += log.screenplay;
       avgAxes.sound += log.sound;
@@ -571,7 +673,7 @@ function TechnicalTelemetryComponent({
       .sort((a, b) => b.count - a.count || b.avg - a.avg)
       .slice(0, 4);
 
-    const featuredPosters = logs
+    const featuredPosters = vaultLogs
       .map((l) => l.movies?.poster_url)
       .filter((url): url is string => Boolean(url))
       .slice(0, 5);
@@ -621,14 +723,14 @@ function TechnicalTelemetryComponent({
       maxDecadeCount,
       topReleaseYears,
     };
-  }, [logs, castFilter]);
+  }, [vaultLogs, castFilter]);
 
   const openDecadeModal = (decade: string) => {
     const startYear = Number(decade.replace('s', ''));
     if (Number.isNaN(startYear)) return;
     const endYear = startYear + 9;
 
-    const items = logs
+    const items = vaultLogs
       .filter((item) => {
         const y = item.movies?.release_year;
         return typeof y === 'number' && y >= startYear && y <= endYear;
@@ -640,6 +742,36 @@ function TechnicalTelemetryComponent({
       title: decade,
       items,
     });
+  };
+
+  const handleCreateYearEntry = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleanTitle = yearTitle.trim();
+    const parsedRating = Number(yearRating);
+    if (!cleanTitle || Number.isNaN(parsedRating)) return;
+
+    const payload: YearMovieInput = {
+      title: cleanTitle,
+      rating: Math.min(10, Math.max(0, parsedRating)),
+      watchedAt: new Date().toISOString().slice(0, 10),
+      format: yearFormat,
+    };
+
+    setIsSavingYear(true);
+    try {
+      if (onAddYearMovie) {
+        await onAddYearMovie(payload);
+      } else {
+        setLocalYearEntries((prev) => [
+          buildLocalYearEntry(payload, prev.length),
+          ...prev,
+        ]);
+      }
+      setYearTitle('');
+      setYearRating('7.5');
+    } finally {
+      setIsSavingYear(false);
+    }
   };
 
   if (!stats) {
@@ -668,12 +800,13 @@ function TechnicalTelemetryComponent({
       : 'PELÍCULAS DEL INTÉRPRETE MÁS VISTO';
 
   const featuredActorImage = stats.featuredCastPerson?.posters?.[0] || null;
+  const currentYearLabel = new Date().getFullYear();
 
   return (
     <section className="space-y-6">
-      {/* FILA 1: 4 TARJETAS PRINCIPALES — ESTÉTICA MONITOR DE REFERENCIA */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-        {/* 1. BÓVEDA ACTIVA */}
+      {/* FILA 1: TARJETAS PRINCIPALES + TARJETA APARTE DE PELÍCULAS DEL AÑO */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5">
+        {/* 1. BÓVEDA ACTIVA (665 ROLLOS) */}
         <div className="group">
           <motion.div
             initial={{ opacity: 0, y: 10 }}
@@ -971,6 +1104,71 @@ function TechnicalTelemetryComponent({
                 <span>Participación</span>
                 <span>{stats.favoriteGenre?.pct ?? 0}%</span>
               </div>
+            </div>
+          </motion.div>
+        </div>
+
+        {/* 5. PELÍCULAS DE ESTE AÑO (FUERA DE LOS 665 ROLLOS, CON PROMEDIO PROPIO) */}
+        <div className="group">
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.34, delay: 0.12 }}
+            whileHover={{ y: -2 }}
+            onClick={() => setYearModalOpen(true)}
+            className={`${TOP_CARD_SURFACE} cursor-pointer`}
+          >
+            <span className="pointer-events-none absolute top-2 left-2 w-2.5 h-2.5 border-t border-l border-white/20 group-hover:border-amber-400/60 transition-colors" />
+            <span className="pointer-events-none absolute top-2 right-2 w-2.5 h-2.5 border-t border-r border-white/20 group-hover:border-amber-400/60 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2 left-2 w-2.5 h-2.5 border-b border-l border-white/20 group-hover:border-amber-400/60 transition-colors" />
+            <span className="pointer-events-none absolute bottom-2 right-2 w-2.5 h-2.5 border-b border-r border-white/20 group-hover:border-amber-400/60 transition-colors" />
+
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-zinc-400 font-bold truncate">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                    Películas de este año
+                  </span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setYearModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-0.5 font-mono text-[10px] font-semibold text-amber-300 bg-white/[0.04] border border-white/10 px-2 py-0.5 rounded-md hover:border-amber-400/40 transition-colors shrink-0 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" /> Añadir
+                  </button>
+                </div>
+
+                <p className="text-4xl font-bold text-white mt-2.5 tracking-tight tabular-nums leading-none">
+                  {yearStats.count}
+                </p>
+
+                <p className="font-mono text-xs text-zinc-400 mt-2.5 tabular-nums">
+                  Prom. año:{' '}
+                  <span className="text-amber-300 font-semibold">
+                    {yearStats.avgScore === '—'
+                      ? '—'
+                      : `${yearStats.avgScore}/10`}
+                  </span>
+                </p>
+
+                <p className="font-mono text-[11px] text-zinc-500 mt-1 truncate">
+                  {yearStats.items[0]?.movies?.title ||
+                    `Fuera de los ${stats.totalMovies} rollos`}
+                </p>
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/10 text-amber-300 shrink-0">
+                <CalendarCheck className="w-5 h-5" />
+              </div>
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-white/8 flex items-center justify-between font-mono text-[10px] text-zinc-500 tabular-nums">
+              <span>APARTE DE LA BÓVEDA</span>
+              <span className="text-zinc-300">Ver lista</span>
             </div>
           </motion.div>
         </div>
@@ -1462,6 +1660,112 @@ function TechnicalTelemetryComponent({
           </div>
         </div>
       </div>
+
+      {/* MODAL PELÍCULAS DE ESTE AÑO (PROMEDIO Y LISTA INDEPENDIENTES) */}
+      {yearModalOpen && (
+        <div
+          onClick={() => setYearModalOpen(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[82vh] rounded-xl bg-[#090a0f] border border-white/15 shadow-2xl flex flex-col overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-white/10">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-widest text-amber-300 font-semibold">
+                  REGISTRO INDEPENDIENTE · {currentYearLabel} · NO SUMA A LOS{' '}
+                  {stats.totalMovies} ROLLOS
+                </p>
+                <h3 className="text-base font-bold text-white tracking-tight tabular-nums">
+                  Películas de este año ({yearStats.count}) · Promedio:{' '}
+                  <span className="text-amber-300">
+                    {yearStats.avgScore === '—'
+                      ? '—'
+                      : `${yearStats.avgScore}/10`}
+                  </span>
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setYearModalOpen(false)}
+                className="p-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 hover:text-white transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleCreateYearEntry}
+              className="p-5 border-b border-white/8 grid grid-cols-1 sm:grid-cols-12 gap-2.5"
+            >
+              <input
+                type="text"
+                required
+                value={yearTitle}
+                onChange={(e) => setYearTitle(e.target.value)}
+                placeholder="Título de la película vista este año..."
+                className="sm:col-span-6 rounded-lg bg-black/50 border border-white/10 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-amber-400/50"
+              />
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                max="10"
+                required
+                value={yearRating}
+                onChange={(e) => setYearRating(e.target.value)}
+                placeholder="Nota 0-10"
+                className="sm:col-span-2 rounded-lg bg-black/50 border border-white/10 px-2.5 py-2 text-xs font-mono text-white tabular-nums focus:outline-none focus:border-amber-400/50"
+              />
+              <select
+                value={yearFormat}
+                onChange={(e) => setYearFormat(e.target.value as WatchFormat)}
+                className="sm:col-span-2 rounded-lg bg-black/50 border border-white/10 px-2 py-2 text-xs font-mono text-zinc-200 focus:outline-none focus:border-amber-400/50"
+              >
+                <option value="Smart TV">Smart TV</option>
+                <option value="Cine">Cine</option>
+                <option value="PC">PC</option>
+                <option value="Móvil">Móvil</option>
+              </select>
+              <button
+                type="submit"
+                disabled={isSavingYear}
+                className="sm:col-span-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-50 border border-amber-400/35 px-3 py-2 font-mono text-xs font-bold text-amber-300 transition cursor-pointer"
+              >
+                {isSavingYear ? '...' : '+ Añadir'}
+              </button>
+            </form>
+
+            <div className="p-5 overflow-y-auto space-y-2">
+              {yearStats.items.length === 0 ? (
+                <p className="font-mono text-xs text-zinc-500 text-center py-6">
+                  Aún no has agregado películas en {currentYearLabel}.
+                </p>
+              ) : (
+                yearStats.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.02] border border-white/8 px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-white truncate">
+                        {item.movies?.title}
+                      </p>
+                      <p className="font-mono text-[10px] text-zinc-400 mt-0.5 tabular-nums">
+                        {item.watched_at} · {item.format}
+                      </p>
+                    </div>
+                    <span className="font-mono text-xs font-bold text-amber-300 bg-white/[0.04] border border-white/10 px-2.5 py-1 rounded-md shrink-0 tabular-nums">
+                      {getYearEntryScore(item).toFixed(1)}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL UNIFICADO: DÉCADA / DIRECTOR / INTÉRPRETE / PAÍS */}
       {archiveModal && (

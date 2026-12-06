@@ -1,5 +1,7 @@
 export type WatchFormat = 'Cine' | 'Smart TV' | 'PC' | 'Móvil';
 
+export type ArchiveBucket = 'VAULT' | 'CURRENT_YEAR';
+
 export interface MovieRecord {
   id: string;
   tmdb_id: number;
@@ -40,6 +42,22 @@ export interface WatchLogEntry {
   created_at: string;
   movies: MovieRecord;
   scene_notes: SceneNoteRecord[];
+  archive_bucket?: ArchiveBucket;
+  year_rating?: number | null;
+}
+
+export interface YearMovieInput {
+  title: string;
+  rating: number;
+  watchedAt?: string;
+  format?: WatchFormat;
+  runtime?: number | null;
+}
+
+export function isCurrentYearEntry(
+  log: Pick<WatchLogEntry, 'archive_bucket'>
+): boolean {
+  return log.archive_bucket === 'CURRENT_YEAR';
 }
 
 export function getTechnicalScore(
@@ -60,7 +78,18 @@ export function getTechnicalScore(
   );
 }
 
+export function getYearEntryScore(log: WatchLogEntry): number {
+  if (typeof log.year_rating === 'number' && !Number.isNaN(log.year_rating)) {
+    return Number(log.year_rating.toFixed(2));
+  }
+  return getTechnicalScore(log);
+}
+
 export function getDisplayScore(log: WatchLogEntry): number {
+  if (isCurrentYearEntry(log)) {
+    return getYearEntryScore(log);
+  }
+
   const tmdbScore = log.movies?.tmdb_vote_average;
   if (
     typeof tmdbScore === 'number' &&
