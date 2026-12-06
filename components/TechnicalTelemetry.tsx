@@ -30,6 +30,7 @@ import {
   Plus,
   Search,
   Check,
+  Trash2,
 } from 'lucide-react';
 
 interface TechnicalTelemetryProps {
@@ -37,6 +38,7 @@ interface TechnicalTelemetryProps {
   selectedLog: WatchLogEntry | null;
   onOpenVault?: () => void;
   onAddYearMovie?: (input: YearMovieInput) => Promise<void> | void;
+  onDeleteYearMovie?: (entryId: string) => Promise<void> | void;
 }
 
 interface ArchiveModalState {
@@ -234,11 +236,69 @@ function resolvePosterUrl(raw: unknown): string | null {
   return `https://image.tmdb.org/t/p/w342${normalizedPath}`;
 }
 
+async function fetchTmdbMovieDetailById(
+  tmdbId: number,
+  fallbackTitle = '',
+  fallbackYear: number | null = null,
+  fallbackPoster: string | null = null
+): Promise<TmdbCandidate | null> {
+  if (!tmdbId) return null;
+
+  const apiKey = process.env.NEXT_PUBLIC_TMDB_API_KEY;
+  const readToken = process.env.NEXT_PUBLIC_TMDB_READ_ACCESS_TOKEN;
+
+  const url = apiKey
+    ? `https://api.themoviedb.org/3/movie/${tmdbId}?api_key=${encodeURIComponent(
+        apiKey
+      )}&append_to_response=credits&language=es-ES`
+    : readToken
+    ? `https://api.themoviedb.org/3/movie/${tmdbId}?append_to_response=credits&language=es-ES`
+    : '';
+
+  if (!url) return null;
+
+  const headers: HeadersInit =
+    !apiKey && readToken ? { Authorization: `Bearer ${readToken}` } : {};
+
+  try {
+    const res = await fetch(url, { headers });
+    if (!res.ok) return null;
+    const detail = await res.json();
+
+    const releaseDate =
+      typeof detail?.release_date === 'string' ? detail.release_date : '';
+    const parsedYear =
+      releaseDate.length >= 4 ? Number(releaseDate.slice(0, 4)) : NaN;
+
+    const crew = Array.isArray(detail?.credits?.crew)
+      ? detail.credits.crew
+      : [];
+    const dirObj = crew.find(
+      (person: { job?: string; name?: string }) => person.job === 'Director'
+    );
+
+    return {
+      tmdbId,
+      title: String(detail?.title || fallbackTitle || ''),
+      releaseYear: !Number.isNaN(parsedYear) ? parsedYear : fallbackYear,
+      posterUrl: resolvePosterUrl(detail?.poster_path) || fallbackPoster,
+      runtime:
+        typeof detail?.runtime === 'number' && detail.runtime > 0
+          ? detail.runtime
+          : null,
+      director: dirObj?.name || null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function searchMovieCandidates(query: string): Promise<TmdbCandidate[]> {
   const cleanQuery = query.trim();
   if (!cleanQuery) return [];
 
-  // 1) Intentar endpoint local si existe en la app
+  let baseCandidates: TmdbCandidate[] = [];
+
   try {
     const localRes = await fetch(
       `/api/tmdb?query=${encodeURIComponent(cleanQuery)}`
@@ -251,122 +311,99 @@ async function searchMovieCandidates(query: string): Promise<TmdbCandidate[]> {
         ? data.results
         : [];
       if (rawList.length > 0) {
-        return rawList.slice(0, 6).map((item: Record<string, unknown>) => {
-          const yearRaw =
-            typeof item.release_year === 'number'
-              ? item.release_year
-              : typeof item.release_date === 'string' &&
-                item.release_date.length >= 4
-              ? Number(item.release_date.slice(0, 4))
-              : null;
+        baseCandidates = rawList
+          .slice(0, 6)
+          .map((item: Record<string, unknown>) => {
+            const yearRaw =
+              typeof item.release_year === 'number'
+                ? item.release_year
+                : typeof item.release_date === 'string' &&
+                  item.release_date.length >= 4
+                ? Number(item.release_date.slice(0, 4))
+                : null;
 
-          return {
-            tmdbId: Number(item.tmdb_id || item.id) || 0,
-            title: String(item.title || item.name || cleanQuery),
-            releaseYear: yearRaw && !Number.isNaN(yearRaw) ? yearRaw : null,
-            posterUrl:
-              resolvePosterUrl(item.poster_url) ||
-              resolvePosterUrl(item.poster_path),
-            runtime:
-              typeof item.runtime === 'number' && item.runtime > 0
-                ? item.runtime
-                : null,
-            director: typeof item.director === 'string' ? item.director : null,
-          };
-        });
+            return {
+              tmdbId: Number(item.tmdb_id || item.id) || 0,
+              title: String(item.title || item.name || cleanQuery),
+              releaseYear: yearRaw && !Number.isNaN(yearRaw) ? yearRaw : null,
+              posterUrl:
+                resolvePosterUrl(item.poster_url) ||
+                resolvePosterUrl(item.poster_path),
+              runtime:
+                typeof item.runtime === 'number' && item.runtime > 0
+                  ? item.runtime
+                  : null,
+              director: typeof item.director === 'string' ? item.director : null,
+            };
+          });
       }
     }
   } catch {
-    // Continuar con consulta directa a TMDB si no existe ruta local
+    // Continuar a TMDB directo
   }
 
-  // 2) Consulta directa a TMDB con API Key o Read Access Token
-  const apiKey = process.env.NEXT_PUBLIC_TMDB_API_KEY;
-  const readToken = process.env.NEXT_PUBLIC_TMDB_READ_ACCESS_TOKEN;
+  if (baseCandidates.length === 0) {
+    const apiKey = process.env.NEXT_PUBLIC_TMDB_API_KEY;
+    const readToken = process.env.NEXT_PUBLIC_TMDB_READ_ACCESS_TOKEN;
 
-  const url = apiKey
-    ? `https://api.themoviedb.org/3/search/movie?api_key=${encodeURIComponent(
-        apiKey
-      )}&query=${encodeURIComponent(cleanQuery)}&language=es-ES`
-    : `https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(
-        cleanQuery
-      )}&language=es-ES`;
+    const url = apiKey
+      ? `https://api.themoviedb.org/3/search/movie?api_key=${encodeURIComponent(
+          apiKey
+        )}&query=${encodeURIComponent(cleanQuery)}&language=es-ES`
+      : readToken
+      ? `https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(
+          cleanQuery
+        )}&language=es-ES`
+      : '';
 
-  const headers: HeadersInit =
-    !apiKey && readToken ? { Authorization: `Bearer ${readToken}` } : {};
+    if (!url) return [];
 
-  if (!apiKey && !readToken) return [];
+    const headers: HeadersInit =
+      !apiKey && readToken ? { Authorization: `Bearer ${readToken}` } : {};
 
-  try {
-    const res = await fetch(url, { headers });
-    if (!res.ok) return [];
-    const data = await res.json();
-    const results = Array.isArray(data?.results) ? data.results : [];
+    try {
+      const res = await fetch(url, { headers });
+      if (!res.ok) return [];
+      const data = await res.json();
+      const results = Array.isArray(data?.results) ? data.results : [];
 
-    return results.slice(0, 6).map((item: Record<string, unknown>) => {
-      const releaseDate =
-        typeof item.release_date === 'string' ? item.release_date : '';
-      const parsedYear =
-        releaseDate.length >= 4 ? Number(releaseDate.slice(0, 4)) : NaN;
+      baseCandidates = results
+        .slice(0, 6)
+        .map((item: Record<string, unknown>) => {
+          const releaseDate =
+            typeof item.release_date === 'string' ? item.release_date : '';
+          const parsedYear =
+            releaseDate.length >= 4 ? Number(releaseDate.slice(0, 4)) : NaN;
 
-      return {
-        tmdbId: Number(item.id) || 0,
-        title: String(item.title || cleanQuery),
-        releaseYear: !Number.isNaN(parsedYear) ? parsedYear : null,
-        posterUrl: resolvePosterUrl(item.poster_path),
-        runtime: null,
-        director: null,
-      };
-    });
-  } catch {
-    return [];
+          return {
+            tmdbId: Number(item.id) || 0,
+            title: String(item.title || cleanQuery),
+            releaseYear: !Number.isNaN(parsedYear) ? parsedYear : null,
+            posterUrl: resolvePosterUrl(item.poster_path),
+            runtime: null,
+            director: null,
+          };
+        });
+    } catch {
+      return [];
+    }
   }
-}
 
-async function fetchCandidateDetails(candidate: TmdbCandidate): Promise<TmdbCandidate> {
-  if (!candidate.tmdbId) return candidate;
+  // Enriquecer candidatos con runtime real desde /3/movie/{id}
+  const enriched = await Promise.all(
+    baseCandidates.map(async (cand) => {
+      if (!cand.tmdbId || (cand.runtime && cand.runtime > 0)) return cand;
+      const detail = await fetchTmdbMovieDetailById(
+        cand.tmdbId,
+        cand.title,
+        cand.releaseYear,
+        cand.posterUrl
+      );
+      return detail ? { ...cand, ...detail } : cand;
+    })
+  );
 
-  const apiKey = process.env.NEXT_PUBLIC_TMDB_API_KEY;
-  const readToken = process.env.NEXT_PUBLIC_TMDB_READ_ACCESS_TOKEN;
-
-  const url = apiKey
-    ? `https://api.themoviedb.org/3/movie/${candidate.tmdbId}?api_key=${encodeURIComponent(
-        apiKey
-      )}&append_to_response=credits&language=es-ES`
-    : readToken
-    ? `https://api.themoviedb.org/3/movie/${candidate.tmdbId}?append_to_response=credits&language=es-ES`
-    : '';
-
-  if (!url) return candidate;
-
-  const headers: HeadersInit =
-    !apiKey && readToken ? { Authorization: `Bearer ${readToken}` } : {};
-
-  try {
-    const res = await fetch(url, { headers });
-    if (!res.ok) return candidate;
-    const detail = await res.json();
-
-    const crew = Array.isArray(detail?.credits?.crew)
-      ? detail.credits.crew
-      : [];
-    const dirObj = crew.find(
-      (person: { job?: string; name?: string }) => person.job === 'Director'
-    );
-
-    return {
-      ...candidate,
-      posterUrl:
-        resolvePosterUrl(detail?.poster_path) || candidate.posterUrl || null,
-      runtime:
-        typeof detail?.runtime === 'number' && detail.runtime > 0
-          ? detail.runtime
-          : candidate.runtime,
-      director: dirObj?.name || candidate.director || null,
-    };
-  } catch {
-    return candidate;
-  }
+  return enriched;
 }
 
 function buildCycle2027Entry(
@@ -382,7 +419,7 @@ function buildCycle2027Entry(
   const resolvedRuntime =
     typeof input.runtime === 'number' && input.runtime > 0
       ? Math.round(input.runtime)
-      : 120;
+      : null;
 
   return {
     id: `c2027-${Date.now()}-${index}`,
@@ -467,6 +504,7 @@ function TechnicalTelemetryComponent({
   logs,
   onOpenVault,
   onAddYearMovie,
+  onDeleteYearMovie,
 }: TechnicalTelemetryProps) {
   const [archiveModal, setArchiveModal] = useState<ArchiveModalState | null>(
     null
@@ -932,6 +970,7 @@ function TechnicalTelemetryComponent({
     setIsSearching2027(true);
     setHasSearched2027(true);
     setSelectedCandidate2027(null);
+    setMovieRuntime2027('');
     try {
       const list = await searchMovieCandidates(clean);
       setCandidates2027(list);
@@ -942,10 +981,25 @@ function TechnicalTelemetryComponent({
 
   const handleSelectCandidate2027 = async (candidate: TmdbCandidate) => {
     setSelectedCandidate2027(candidate);
-    const detailed = await fetchCandidateDetails(candidate);
-    setSelectedCandidate2027(detailed);
-    if (detailed.runtime && detailed.runtime > 0 && !movieRuntime2027) {
-      setMovieRuntime2027(String(detailed.runtime));
+    if (candidate.runtime && candidate.runtime > 0) {
+      setMovieRuntime2027(String(candidate.runtime));
+    } else {
+      setMovieRuntime2027('');
+    }
+
+    if (candidate.tmdbId) {
+      const detailed = await fetchTmdbMovieDetailById(
+        candidate.tmdbId,
+        candidate.title,
+        candidate.releaseYear,
+        candidate.posterUrl
+      );
+      if (detailed) {
+        setSelectedCandidate2027(detailed);
+        if (detailed.runtime && detailed.runtime > 0) {
+          setMovieRuntime2027(String(detailed.runtime));
+        }
+      }
     }
   };
 
@@ -963,7 +1017,9 @@ function TechnicalTelemetryComponent({
       const resolvedRuntime =
         !Number.isNaN(manualRuntime) && manualRuntime > 0
           ? Math.round(manualRuntime)
-          : selectedCandidate2027?.runtime ?? 120;
+          : selectedCandidate2027?.runtime && selectedCandidate2027.runtime > 0
+          ? Math.round(selectedCandidate2027.runtime)
+          : null;
 
       const payload: YearMovieInput = {
         title: resolvedTitle,
@@ -994,6 +1050,13 @@ function TechnicalTelemetryComponent({
       setMovieRating2027('8.0');
     } finally {
       setIsSaving2027(false);
+    }
+  };
+
+  const handleRemove2027Entry = async (entryId: string) => {
+    setLocal2027Entries((prev) => prev.filter((item) => item.id !== entryId));
+    if (onDeleteYearMovie) {
+      await onDeleteYearMovie(entryId);
     }
   };
 
@@ -1878,7 +1941,7 @@ function TechnicalTelemetryComponent({
         </div>
       </div>
 
-      {/* MODAL PELÍCULAS 2027: BUSCADOR PREVIO + CANDIDATOS CON PÓSTER + CONFIRMACIÓN */}
+      {/* MODAL PELÍCULAS 2027 */}
       {cycle2027ModalOpen && (
         <div
           onClick={() => setCycle2027ModalOpen(false)}
@@ -1916,7 +1979,6 @@ function TechnicalTelemetryComponent({
               </button>
             </div>
 
-            {/* PASO 1: BUSCAR CANDIDATOS (NO AÑADE AL DAR ENTER) */}
             <div className="p-5 border-b border-white/10 space-y-4">
               <div className="flex items-center gap-2.5">
                 <div className="relative flex-1">
@@ -1931,7 +1993,7 @@ function TechnicalTelemetryComponent({
                         handleSearch2027();
                       }
                     }}
-                    placeholder="Buscar película (ej. Ciudad de Dios)..."
+                    placeholder="Buscar película (ej. Vengadores: Endgame, Ciudad de Dios)..."
                     className="w-full rounded-lg bg-black/60 border border-white/12 pl-9 pr-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#D4AF37]/65"
                   />
                 </div>
@@ -1945,7 +2007,6 @@ function TechnicalTelemetryComponent({
                 </button>
               </div>
 
-              {/* RESULTADOS DE BÚSQUEDA PARA ELEGIR */}
               {candidates2027.length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-52 overflow-y-auto pr-1">
                   {candidates2027.map((cand) => {
@@ -1983,7 +2044,9 @@ function TechnicalTelemetryComponent({
                           </p>
                           <p className="font-mono text-[10px] text-zinc-400 mt-0.5 tabular-nums">
                             {cand.releaseYear ?? 'S/F'}
-                            {cand.runtime ? ` · ${cand.runtime} min` : ''}
+                            {cand.runtime && cand.runtime > 0
+                              ? ` · ${cand.runtime} min`
+                              : ''}
                           </p>
                         </div>
 
@@ -2000,11 +2063,10 @@ function TechnicalTelemetryComponent({
                 !isSearching2027 &&
                 candidates2027.length === 0 && (
                   <p className="font-mono text-[11px] text-zinc-400">
-                    No se encontraron resultados externos; puedes escribir el título y confirmar manualmente abajo.
+                    No se encontraron resultados; puedes ingresar el título y minutos manualmente abajo.
                   </p>
                 )}
 
-              {/* PASO 2: CONFIRMAR DATOS Y AÑADIR AL CICLO 2027 */}
               <form
                 onSubmit={handleConfirm2027Entry}
                 className="pt-2 border-t border-white/8 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center"
@@ -2034,7 +2096,7 @@ function TechnicalTelemetryComponent({
                   max="999"
                   value={movieRuntime2027}
                   onChange={(e) => setMovieRuntime2027(e.target.value)}
-                  placeholder="Min (120)"
+                  placeholder="Min real"
                   className="sm:col-span-2 rounded-lg bg-black/60 border border-white/10 px-2.5 py-2 text-xs font-mono text-white placeholder:text-zinc-500 tabular-nums focus:outline-none focus:border-[#D4AF37]/60"
                 />
 
@@ -2073,7 +2135,6 @@ function TechnicalTelemetryComponent({
               </form>
             </div>
 
-            {/* LISTA DE PELÍCULAS 2027 */}
             <div className="p-5 overflow-y-auto space-y-2.5">
               {cycle2027Stats.items.length === 0 ? (
                 <p className="font-mono text-xs text-zinc-500 text-center py-6">
@@ -2108,15 +2169,27 @@ function TechnicalTelemetryComponent({
                           <p className="font-mono text-[10px] text-zinc-400 mt-0.5 tabular-nums">
                             {item.watched_at} · {item.format} ·{' '}
                             <span className="text-[#F2CE6B] font-semibold">
-                              {mins > 0 ? `${mins} min` : '—'}
+                              {mins > 0
+                                ? `${mins} min (${formatMinutesLabel(mins)})`
+                                : '—'}
                             </span>
                           </p>
                         </div>
                       </div>
 
-                      <span className="font-mono text-xs font-bold text-[#F2CE6B] bg-[#D4AF37]/10 border border-[#D4AF37]/30 px-2.5 py-1 rounded-md shrink-0 tabular-nums">
-                        {getCycle2027Score(item).toFixed(1)}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono text-xs font-bold text-[#F2CE6B] bg-[#D4AF37]/10 border border-[#D4AF37]/30 px-2.5 py-1 rounded-md tabular-nums">
+                          {getCycle2027Score(item).toFixed(1)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemove2027Entry(item.id)}
+                          title="Eliminar entrada del ciclo 2027"
+                          className="p-1.5 rounded-md bg-white/[0.03] hover:bg-red-500/15 border border-white/10 hover:border-red-400/40 text-zinc-400 hover:text-red-300 transition cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })
