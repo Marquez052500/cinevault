@@ -616,8 +616,15 @@ function TechnicalTelemetryComponent({
         releaseYearMap.set(year, (releaseYearMap.get(year) || 0) + 1);
       }
 
-      const genres = log.movies?.genres || [];
-      genres.forEach((g) => {
+      // Deduplicamos géneros dentro de la misma película para no inflar el conteo por repetición
+      const uniqueGenres = Array.from(
+        new Set(
+          (log.movies?.genres || [])
+            .map((g) => (typeof g === 'string' ? g.trim() : ''))
+            .filter(Boolean)
+        )
+      );
+      uniqueGenres.forEach((g) => {
         const prevG = genreMap.get(g) || { count: 0, totalScore: 0 };
         genreMap.set(g, {
           count: prevG.count + 1,
@@ -785,12 +792,13 @@ function TechnicalTelemetryComponent({
       .map(([name, val]) => ({
         name,
         count: val.count,
-        pct: Math.round((val.count / n) * 100),
+        coveragePct: Math.min(100, Math.round((val.count / n) * 100)),
         avg: Number((val.totalScore / val.count).toFixed(2)),
       }))
       .sort((a, b) => b.count - a.count || b.avg - a.avg)
       .slice(0, 5);
 
+    const maxGenreCount = Math.max(...topGenres.map((g) => g.count), 1);
     const favoriteGenre = topGenres[0] || null;
 
     const topCountries = Array.from(countryMap.values())
@@ -861,6 +869,7 @@ function TechnicalTelemetryComponent({
       topDirectors,
       topDops,
       topGenres,
+      maxGenreCount,
       topCountries,
       maxCountryCount,
       topActors,
@@ -1303,13 +1312,14 @@ function TechnicalTelemetryComponent({
 
                 <p className="font-mono text-xs text-zinc-400 mt-2 tabular-nums">
                   <span className="text-amber-300 font-semibold">
-                    {stats.favoriteGenre?.pct ?? 0}%
+                    {stats.favoriteGenre?.coveragePct ?? 0}%
                   </span>{' '}
-                  del archivo · ★ {stats.favoriteGenre?.avg ?? '—'}
+                  de títulos · ★{' '}
+                  {stats.favoriteGenre ? stats.favoriteGenre.avg.toFixed(2) : '—'}
                 </p>
 
                 <p className="font-mono text-[11px] text-zinc-500 mt-1 tabular-nums">
-                  {stats.favoriteGenre?.count ?? 0} títulos etiquetados
+                  {stats.favoriteGenre?.count ?? 0} películas etiquetadas
                 </p>
               </div>
 
@@ -1323,13 +1333,13 @@ function TechnicalTelemetryComponent({
                 <div
                   className="h-full rounded-full bg-amber-400/85"
                   style={{
-                    width: `${Math.min(100, stats.favoriteGenre?.pct ?? 0)}%`,
+                    width: `${Math.min(100, stats.favoriteGenre?.coveragePct ?? 0)}%`,
                   }}
                 />
               </div>
               <div className="flex justify-between font-mono text-[9px] uppercase tracking-wider text-zinc-500 font-semibold tabular-nums">
-                <span>Participación</span>
-                <span>{stats.favoriteGenre?.pct ?? 0}%</span>
+                <span>Presencia en bóveda</span>
+                <span>{stats.favoriteGenre?.coveragePct ?? 0}%</span>
               </div>
             </div>
           </motion.div>
@@ -1398,9 +1408,11 @@ function TechnicalTelemetryComponent({
               </div>
             </div>
 
-            <div className="relative mt-4 pt-3 border-t border-[#D4AF37]/20 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.15em] text-[#E6C767]/80 tabular-nums">
-              <span>FUERA DE {stats.totalMovies} ROLLOS</span>
-              <span className="text-white font-semibold">Abrir rollo</span>
+            <div className="relative mt-4 pt-3 border-t border-[#D4AF37]/20 flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.15em] text-[#E6C767]/85">
+              <span>CICLO 2027</span>
+              <span className="text-white font-semibold shrink-0">
+                ABRIR ROLLO
+              </span>
             </div>
           </motion.div>
         </div>
@@ -1593,7 +1605,7 @@ function TechnicalTelemetryComponent({
                     </div>
                   </div>
                   <span className="font-mono text-xs font-semibold text-amber-300 bg-white/[0.04] border border-white/10 px-2 py-1 rounded-md shrink-0 tabular-nums">
-                    {dir.avg}
+                    {dir.avg.toFixed(2)}
                   </span>
                 </div>
               ))}
@@ -1640,7 +1652,7 @@ function TechnicalTelemetryComponent({
                     </div>
                   </div>
                   <span className="font-mono text-xs font-semibold text-cyan-300 bg-white/[0.04] border border-white/10 px-2 py-1 rounded-md shrink-0 tabular-nums">
-                    {dop.avgPhoto}
+                    {dop.avgPhoto.toFixed(2)}
                   </span>
                 </div>
               ))}
@@ -1706,36 +1718,47 @@ function TechnicalTelemetryComponent({
 
         <div className={`${PANEL_SURFACE} lg:col-span-4 p-5 space-y-5`}>
           <div>
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center justify-between mb-1">
               <h3 className="font-bold text-sm text-white tracking-tight flex items-center gap-2">
                 <Tags className="w-4 h-4 text-amber-400" />
                 Géneros Más Mirados
               </h3>
               <span className="font-mono text-[10px] text-zinc-500 uppercase">
-                Frecuencia
+                Prom. Real
               </span>
             </div>
+            <p className="font-mono text-[10px] text-zinc-500 mb-3">
+              Una película puede pertenecer a varios géneros (no suman {stats.totalMovies}).
+            </p>
 
             <div className="space-y-2.5">
-              {stats.topGenres.map((g, i) => (
-                <div key={g.name} className="space-y-1">
-                  <div className="flex justify-between font-mono text-[11px] tabular-nums">
-                    <span className="text-zinc-200">{g.name}</span>
-                    <span className="text-zinc-400">
-                      {g.count} ({g.pct}%) ·{' '}
-                      <span className="text-amber-300">★ {g.avg}</span>
-                    </span>
+              {stats.topGenres.map((g, i) => {
+                const barWidth = Math.max(
+                  10,
+                  Math.round((g.count / stats.maxGenreCount) * 100)
+                );
+                return (
+                  <div key={g.name} className="space-y-1">
+                    <div className="flex justify-between gap-2 font-mono text-[11px] tabular-nums">
+                      <span className="text-zinc-200 truncate">{g.name}</span>
+                      <span className="text-zinc-400 shrink-0">
+                        {g.count} pel. ({g.coveragePct}%) ·{' '}
+                        <span className="text-amber-300 font-semibold">
+                          ★ {g.avg.toFixed(2)}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          i === 0 ? 'bg-amber-400/85' : 'bg-cyan-400/75'
+                        }`}
+                        style={{ width: `${barWidth}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-1.5 w-full rounded-full bg-zinc-900 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${
-                        i === 0 ? 'bg-amber-400/85' : 'bg-cyan-400/75'
-                      }`}
-                      style={{ width: `${Math.min(100, g.pct)}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -1894,8 +1917,7 @@ function TechnicalTelemetryComponent({
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#D4AF37]/20 bg-[#121015]">
               <div>
                 <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#F2CE6B] font-semibold">
-                  CICLO 2027 · FUERA DEL HISTÓRICO DE {stats.totalMovies}{' '}
-                  ROLLOS
+                  CICLO 2027 · {stats.totalMovies} ROLLOS EN BÓVEDA
                 </p>
                 <h3 className="text-base font-bold text-white tracking-tight tabular-nums mt-0.5">
                   Películas 2027 ({cycle2027Stats.count}) · Promedio:{' '}
