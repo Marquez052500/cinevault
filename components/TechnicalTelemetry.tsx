@@ -569,8 +569,16 @@ function TechnicalTelemetryComponent({
         bestPoster: string | null;
       }
     >();
-    const genreMap = new Map<string, { count: number; totalScore: number }>();
+    const genreMap = new Map<
+      string,
+      {
+        primaryCount: number;
+        totalScore: number;
+        tmdbAppearances: number;
+      }
+    >();
     let assignedGenreTotal = 0;
+
     const countryMap = new Map<
       string,
       {
@@ -617,17 +625,42 @@ function TechnicalTelemetryComponent({
         releaseYearMap.set(year, (releaseYearMap.get(year) || 0) + 1);
       }
 
-      // Una película aporta 1 a su género principal para que el total sume exacto n (665)
-      const cleanGenres = (log.movies?.genres || [])
-        .map((g) => (typeof g === 'string' ? g.trim() : ''))
-        .filter(Boolean);
+      const cleanGenres = Array.from(
+        new Set(
+          (log.movies?.genres || [])
+            .map((g) => (typeof g === 'string' ? g.trim() : ''))
+            .filter(Boolean)
+        )
+      );
+
+      // Género principal por película: garantiza que la suma cierre exacta en n (665)
       const primaryGenre = cleanGenres[0] || 'Sin género';
-      const prevG = genreMap.get(primaryGenre) || { count: 0, totalScore: 0 };
+      const prevPrimary = genreMap.get(primaryGenre) || {
+        primaryCount: 0,
+        totalScore: 0,
+        tmdbAppearances: 0,
+      };
       genreMap.set(primaryGenre, {
-        count: prevG.count + 1,
-        totalScore: prevG.totalScore + score,
+        ...prevPrimary,
+        primaryCount: prevPrimary.primaryCount + 1,
+        totalScore: prevPrimary.totalScore + score,
       });
       assignedGenreTotal += 1;
+
+      // Apariciones totales según etiquetas TMDB para referencia secundaria
+      const genresForTmdbRef =
+        cleanGenres.length > 0 ? cleanGenres : ['Sin género'];
+      genresForTmdbRef.forEach((g) => {
+        const entry = genreMap.get(g) || {
+          primaryCount: 0,
+          totalScore: 0,
+          tmdbAppearances: 0,
+        };
+        genreMap.set(g, {
+          ...entry,
+          tmdbAppearances: entry.tmdbAppearances + 1,
+        });
+      });
 
       const countries = extractMovieCountries(log.movies);
       countries.forEach((c) => {
@@ -786,14 +819,16 @@ function TechnicalTelemetryComponent({
       .slice(0, 3);
 
     const topGenres = Array.from(genreMap.entries())
+      .filter(([, val]) => val.primaryCount > 0)
       .map(([name, val]) => ({
         name,
-        count: val.count,
-        pct: Math.round((val.count / n) * 100),
-        avg: Number((val.totalScore / val.count).toFixed(2)),
+        count: val.primaryCount,
+        tmdbTotal: val.tmdbAppearances,
+        pct: Math.round((val.primaryCount / n) * 100),
+        avg: Number((val.totalScore / val.primaryCount).toFixed(2)),
       }))
-      .sort((a, b) => b.count - a.count || b.avg - a.avg)
-      .slice(0, 5);
+      .sort((a, b) => b.count - a.count || b.tmdbTotal - a.tmdbTotal)
+      .slice(0, 8);
 
     const maxGenreCount = Math.max(...topGenres.map((g) => g.count), 1);
     const favoriteGenre = topGenres[0] || null;
@@ -1726,7 +1761,7 @@ function TechnicalTelemetryComponent({
               </span>
             </div>
             <p className="font-mono text-[10px] text-zinc-500 mb-3 tabular-nums">
-              Género principal por película · Suma exacta: {stats.assignedGenreTotal} rollos.
+              Género principal ({stats.assignedGenreTotal} exactos) · TMDB muestra total de etiquetas.
             </p>
 
             <div className="space-y-2.5">
@@ -1736,11 +1771,16 @@ function TechnicalTelemetryComponent({
                   Math.round((g.count / stats.maxGenreCount) * 100)
                 );
                 return (
-                  <div key={g.name} className="space-y-1">
+                  <div
+                    key={g.name}
+                    title={`${g.name}: ${g.count} películas como género principal (${g.pct}%) · ${g.tmdbTotal} apariciones totales en TMDB`}
+                    className="space-y-1"
+                  >
                     <div className="flex justify-between gap-2 font-mono text-[11px] tabular-nums">
                       <span className="text-zinc-200 truncate">{g.name}</span>
                       <span className="text-zinc-400 shrink-0">
-                        {g.count} pel. ({g.pct}%) ·{' '}
+                        {g.count} ({g.pct}%) ·{' '}
+                        <span className="text-zinc-500">TMDB {g.tmdbTotal}</span> ·{' '}
                         <span className="text-amber-300 font-semibold">
                           ★ {g.avg.toFixed(2)}
                         </span>
